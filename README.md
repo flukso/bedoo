@@ -27,7 +27,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 443 tests in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 🚧 modules installed (Ponto, CODA with in-source dedup); cross-source dedup 📋 Phase 3 |
 | Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 🚧 payment orders + SEPA pain.001 ✅; Ponto initiation 📋 Phase 3 |
-| AI | External MCP server on the JSON-2 API: read-only by default, write access switchable with an expiry | 📋 Phase 4 |
+| AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
 

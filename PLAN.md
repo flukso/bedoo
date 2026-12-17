@@ -15,7 +15,7 @@ Scope: invoicing and accounting first. Stock, CRM/leads, quotations, sales order
 | Peppol | `account_peppol` (Odoo's certified access point and SMP, through IAP) and `account_edi_ubl_cii` are in Community 20.0. `account_peppol` **auto-installs** with `account_edi_ubl_cii` for BE companies. Modes are `prod` (`peppol.api.odoo.com`), `test` (`peppol.test.odoo.com`, Peppol test network) and `demo` (mocked). **If nothing is configured, `_get_peppol_edi_mode()` falls back to `prod`.** | **Decision: move to Odoo's access point and SMP over time.** Every instance runs in **test** unless it is explicitly the production server. Only the final production server switches to `prod`, and that switch is the Peppol migration away from Billtobox (Phase 3b). `bedoo_base` enforces this with a guard. |
 | Purchase | `purchase` (depends only on `account`) and `purchase_edi_ubl_bis3` are in Community 20.0 | Scope at the start is **outgoing purchase orders only**: create, confirm and send POs to suppliers, then match vendor bills to them. No `purchase_stock` (no receipts) until stock-keeping is added. No porting needed. |
 | CODA, reconciliation widget, assets, financial reports | **Not** in Community: `l10n_be_coda`, `account_reports`, `account_asset` and `account_accountant` are Enterprise-only | Use the OCA equivalents. |
-| MCP | Community 20.0 has **no** MCP or `ai` addon. The MCP features in the Odoo 20 marketing are Enterprise-only (the `ai` app, which uses IAP credits). | Use OCA `ai_oca_mcp` (19.0), or an external MCP server on Odoo's JSON-2 API. |
+| MCP | Community 20.0 has **no** MCP or `ai` addon. The MCP features in the Odoo 20 marketing are Enterprise-only (the `ai` app, which uses IAP credits). | **Decision:** MCP inside Odoo: port OCA `ai_oca_mcp` (19.0) to our fork, with `bedoo_mcp` for read-only hardening (Phase 4). |
 | OCA `l10n-belgium` 20.0 branch | Contains only `companyweb_*` and `l10n_be_mis_reports`. Open PRs: `l10n_be_mis_reports` to 20.0. On 19.0: `account_statement_import_coda`, `l10n_be_mis_reports_xml`, `l10n_be_partner_identification`, `l10n_be_intrastat_product`. | Build on the open PRs and finish the port to 20.0. |
 
 ### OCA module availability (18.0 → 20.0)
@@ -320,29 +320,48 @@ The company stays on **Billtobox/Banqup** for live Peppol traffic until the prod
 5. Keep the Billtobox account read-only for stragglers and for the legal archive of earlier invoices (retention).
 6. **Rollback:** request a migration key from Odoo (Settings > Peppol) and re-register with Billtobox/Banqup.
 
-### Phase 4: MCP (optional, after the accounting is stable)
+### Phase 4: MCP inside Odoo (optional, after the accounting is stable)
 Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: the only MCP trace is the placeholder text `e.g. "Odoo MCP"` in the API-key dialog. Odoo's own MCP is in the Enterprise `ai` app and uses IAP credits.
 
-**Approach.** An external MCP server (a small Python service in this repo, `mcp/`, running in its own container in the pod) talks to Odoo's JSON-2 API at `/json/2/…`. That API comes from the auto-installed `rpc` module and is documented in-app by `api_doc`. Nothing changes in Odoo's core.
+**Decision (2026-12-17): MCP runs inside Odoo as modules, not as a separate container.** It ships in the same image, is upgraded by the same `bedoo upgrade`, and needs no extra deployment.
 
-**Read-only is the default. Write access can be switched on and off.** Two layers must both allow a write:
+**Building blocks:**
+- **OCA `ai_oca_mcp` + `ai_tool`** (OCA/ai, 19.0, AGPL-3; not yet on 20.0), ported into our fork `ai` (`20.0-bedoo`, per-module `20.0-mig-*` branches, same rules as Phase 2). It provides:
+  - the endpoint `POST /mcp/<server>`: JSON-RPC (`initialize`, `tools/list`, `tools/call`), plain JSON answers, no SSE, so it fits Odoo's synchronous workers;
+  - tools defined as records (`ai_tool`), per MCP server;
+  - personal keys that expire (90 days by default), are revocable and are stored hashed;
+  - OAuth 2.1 for clients that only support that (claude.ai): clients register, an administrator approves, each user approves their own connection, enabled per server;
+  - rate limits per key or connection, an answer size limit and a network allowlist;
+  - tools that only run after a person has confirmed the call;
+  - a log of every call.
+- **Own module `bedoo_mcp`**, on top of it: the bedoo policy and the read-only hardening below.
+
+**Read-only is the default, and a hard guarantee.** Odoo 20 runs every request carrying a read-only API key (`Bearer ro_…`) in a **read-only PostgreSQL transaction**, in the HTTP router for any route, not only JSON-2 (`odoo/http/router.py`, `request.bearer_readonly`). `ai_oca_mcp` authenticates with its own keys and its route is read/write (it writes the call log), so that guarantee does not apply to it as is. `bedoo_mcp` restores it:
+- every `tools/call` made through a read-only key or OAuth connection runs in its own **read-only cursor** (`registry.cursor(readonly=True)`), so any write raises `ReadOnlySqlTransaction`, whatever the user's groups or the tool definition allow;
+- the call log is written in a separate read/write transaction, after the call;
+- keys and connections carry a scope, `ro` or `rw`; `ro` is the default for everything created, and an `rw` key always has an expiry (default 7 days).
+
+**Two layers must both allow a write:**
 
 | Layer | Read-only (default, always on) | Write (opt-in) |
 |---|---|---|
 | Odoo user | `mcp_ro`: groups `account.group_account_readonly`, plus read access to purchase | `mcp_rw`: groups `account.group_account_invoice` and `purchase.group_purchase_user`, widened only by explicit decision. **Archived (inactive) by default.** |
-| API key | Read-only key (`ro_…_oak`). Odoo 20 runs every request made with such a key in a **read-only PostgreSQL transaction** (`odoo/service/model.py`, `odoo/http/requestlib.py`). This is a hard guarantee that holds even if the user's groups would allow writing. | Read/write key (`…_oak`), always with an **expiration date** (default 7 days) |
-| MCP server | Exposes only read tools (search, read, read_group, reports) | Registers write tools (create, write, action methods such as confirming a PO) **only** when it is started with the `rw` profile and a valid read/write key. A per-model allowlist lives in `mcp/config.yaml`. |
+| Key or connection | scope `ro`: read-only cursor (above) | scope `rw`, only for `mcp_rw`, always with an expiry |
+| Tools | read tools only (search, read, read_group, reports) | write tools (create, write, action methods such as confirming a PO) on a per-model allowlist, and **approval required** by default |
 
-Switching write access with `bin/bedoo mcp …`:
-- `bedoo mcp status` shows which profile is active, the key expiry dates and whether `mcp_rw` is active.
-- `bedoo mcp enable-write [--days N] [--models account.move,purchase.order]` unarchives `mcp_rw`, issues a read/write key with an expiry, and restarts the MCP container with the `rw` profile.
-- `bedoo mcp disable-write` archives `mcp_rw`, which **invalidates its keys immediately**: Odoo's key check requires an active user. It then deletes the keys and restarts the MCP container in `ro`.
+Switching write access with `bin/bedoo mcp …` (a thin wrapper around `bedoo.maintenance` methods, like `company apply`; no restart needed):
+- `bedoo mcp status [db]` shows the MCP servers, their keys and connections with scope and expiry, and whether `mcp_rw` is active.
+- `bedoo mcp enable-write [db] [--days N] [--models account.move,purchase.order]` unarchives `mcp_rw`, sets the write-tool allowlist and issues an `rw` key with an expiry.
+- `bedoo mcp disable-write [db]` archives `mcp_rw`, revokes its keys and OAuth tokens **immediately**, and disables the write tools.
 
 Guard-rails:
-- Every write is attributed to `mcp_rw` in the chatter and tracking, so it stays auditable.
+- Every write is attributed to `mcp_rw` in the chatter and tracking, so it stays auditable; the call log adds the key or connection used.
 - Accounting lock dates and the restrict mode on posted entries still apply.
-- The groups and ACLs come from a small module `bedoo_mcp`, versioned like everything else. It is not part of `bedoo_base` until Phase 4 is accepted.
-- *Alternative, not chosen for now:* port OCA `ai_oca_mcp` (19.0) to run the MCP server inside Odoo.
+- **Clones:** MCP keys and OAuth clients, codes and tokens are credentials, like the Ponto ones. A non-prod `bedoo restore` purges them (`after_nonprod_restore`), so a copied database never answers with production's keys.
+- Production: the reverse proxy exposes `/mcp/` only where needed, and the module's network allowlist restricts callers. MCP calls share Odoo's workers, which is fine at our volume; the rate limits keep it that way.
+- The modules are not part of `bedoo_base` until Phase 4 is accepted.
+- Tests: a read-only key cannot write even with a write tool and a user who could; an expired or revoked `rw` key is refused; `disable-write` cuts access at once; a non-prod restore leaves no MCP keys or tokens; the call log is written for read-only calls too.
+- *Fallback, not chosen:* our own minimal `/mcp` route on Odoo's native API keys (read-only for free from the router), if the port turns out messy. It would mean rebuilding OAuth, approvals and rate limits ourselves.
 
 ### Phase 5: production and go-live
 - Production runs the `prod` stage of the same image on Debian 13 hosts, under podman 5 and quadlet units (`container/quadlet/`), so systemd manages the pod. nginx or Caddy sits in front for TLS. Odoo runs with `proxy_mode`, `list_db=False`, `dbfilter` and multi-worker mode.

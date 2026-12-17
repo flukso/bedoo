@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- `PLAN.md` Phase 4: MCP now runs inside Odoo (port of OCA `ai_oca_mcp` plus a `bedoo_mcp` hardening module) instead of a separate container. Read-only access stays a hard guarantee through a read-only database transaction.
 - **Phase 2: the OCA accounting stack on Odoo 20**, installed through `bedoo_base` (version 20.0.0.2.0). It comes from our forks (`20.0-bedoo`): upstream 20.0 migration PRs merged, plus our own ports and fixes.
   - Reconciliation UI: `account_reconcile_oca`.
   - Bank feeds: Ponto (`account_statement_import_online_ponto`) and CODA (`account_statement_import_coda`, our port).
