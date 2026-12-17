@@ -1,0 +1,26 @@
+name: bedoo rootless podman setup
+description: >-
+  Makes rootless podman usable for the runner user on ubuntu-24.04: allows
+  unprivileged user namespaces, ensures subordinate id ranges and prints the
+  storage setup. Never resets podman storage.
+runs:
+  using: composite
+  steps:
+    - name: Prepare rootless podman
+      shell: bash
+      run: |
+        set -euo pipefail
+        podman --version
+        # Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor.
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null 2>&1 || true
+        user="$(id -un)"
+        changed=0
+        for f in /etc/subuid /etc/subgid; do
+          if ! grep -q "^${user}:" "$f" 2>/dev/null; then
+            echo "${user}:100000:65536" | sudo tee -a "$f" >/dev/null
+            changed=1
+          fi
+        done
+        (( changed )) && podman system migrate
+        echo "uid=$(id -u) subuid: $(grep "^${user}:" /etc/subuid)"
+        podman info --format 'rootless={{.Host.Security.Rootless}} driver={{.Store.GraphDriverName}} cgroups={{.Host.CgroupsVersion}}'

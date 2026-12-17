@@ -18,15 +18,14 @@ _logger = logging.getLogger(__name__)
 
 def _peppol_connector_guard(connector):
     env = connector.env
-    if (
-        connector.base_url == peppol_iap_connector.PEPPOL_PROXY_URLS['prod']
-        and not bedoo_config.prod_allowed()
-    ):
+    if connector.base_url == peppol_iap_connector.PEPPOL_PROXY_URLS['prod'] and not bedoo_config.prod_allowed():
         # Server-wide policy: applies to every database on this server.
-        raise UserError(env._(
-            "bedoo: connecting to Odoo's Peppol production access point is only allowed on the "
-            "production server ([bedoo] role = prod and peppol_mode = prod)."
-        ))
+        raise UserError(
+            env._(
+                "bedoo: connecting to Odoo's Peppol production access point is only allowed on the "
+                "production server ([bedoo] role = prod and peppol_mode = prod)."
+            )
+        )
     proxy_users = env['account_edi_proxy_client.user']
     if hasattr(proxy_users, '_bedoo_check_peppol_binding'):  # bedoo_base installed in this database
         proxy_users._bedoo_require_instance_id()

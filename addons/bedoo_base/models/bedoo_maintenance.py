@@ -50,8 +50,10 @@ class BedooMaintenance(models.AbstractModel):
             return 'to remove'
         if module.state == 'to install':
             # Installed in the same batch and not loaded yet; leave it to the next update.
-            _logger.warning("bedoo: OdooBot (mail_bot) is being installed in this run; "
-                            "it is removed by the next update of bedoo_base")
+            _logger.warning(
+                "bedoo: OdooBot (mail_bot) is being installed in this run; "
+                "it is removed by the next update of bedoo_base"
+            )
         return module.state
 
     @api.model
@@ -104,19 +106,25 @@ class BedooMaintenance(models.AbstractModel):
             'instance_id': bedoo_config.instance_id(),
             'database_uuid': ICP.get_str('database.uuid'),
             'edi_mode_param': ICP.get_str(PEPPOL_MODE_PARAM),
-            'companies': [{
-                'id': company.id,
-                'name': company.name,
-                'edi_mode': company._get_peppol_edi_mode(),
-                'proxy_state': company.account_peppol_proxy_state,
-            } for company in self.env['res.company'].sudo().search([])],
-            'proxy_users': [{
-                'id': user.id,
-                'company_id': user.company_id.id,
-                'edi_mode': user.edi_mode,
-                'identification': user.edi_identification,
-                'active': user.active,
-            } for user in users],
+            'companies': [
+                {
+                    'id': company.id,
+                    'name': company.name,
+                    'edi_mode': company._get_peppol_edi_mode(),
+                    'proxy_state': company.account_peppol_proxy_state,
+                }
+                for company in self.env['res.company'].sudo().search([])
+            ],
+            'proxy_users': [
+                {
+                    'id': user.id,
+                    'company_id': user.company_id.id,
+                    'edi_mode': user.edi_mode,
+                    'identification': user.edi_identification,
+                    'active': user.active,
+                }
+                for user in users
+            ],
             'binding': Users._bedoo_get_peppol_binding() or None,
             'match': not error,
             'error': error or None,
@@ -134,8 +142,11 @@ class BedooMaintenance(models.AbstractModel):
             return {'model': model_name, 'present': False}
         Provider = self.env[model_name].sudo().with_context(active_test=False)
         cred_fields = [
-            name for name, field in Provider._fields.items()
-            if field.type in ('char', 'text') and field.store and not field.related
+            name
+            for name, field in Provider._fields.items()
+            if field.type in ('char', 'text')
+            and field.store
+            and not field.related
             and BANK_CREDENTIAL_FIELD_RE.search(name)
         ]
         providers = Provider.search([])
@@ -156,10 +167,12 @@ class BedooMaintenance(models.AbstractModel):
     def after_nonprod_restore(self):
         self._bedoo_check_access()
         if bedoo_config.prod_allowed():
-            raise UserError(self.env._(
-                "bedoo: after_nonprod_restore is refused on the production server; "
-                "a production restore keeps its Peppol identity."
-            ))
+            raise UserError(
+                self.env._(
+                    "bedoo: after_nonprod_restore is refused on the production server; "
+                    "a production restore keeps its Peppol identity."
+                )
+            )
         summary = {
             'database_uuid': self.env['ir.config_parameter'].sudo().get_str('database.uuid'),
             'peppol': self.purge_peppol_identity(),
@@ -181,7 +194,9 @@ class BedooMaintenance(models.AbstractModel):
         # real company data is always validated
         company = self.env.company.with_context(no_vat_validation=False)
         summary = {'company_id': company.id}
-        summary['company'] = self._bedoo_apply_company_data(company, vals.get('company') or {}, vals.get('layout') or {})
+        summary['company'] = self._bedoo_apply_company_data(
+            company, vals.get('company') or {}, vals.get('layout') or {}
+        )
         summary['chart_template'] = self._bedoo_apply_chart_template(company, vals.get('chart_template'))
         summary['banks'] = [self._bedoo_apply_bank(company, bank) for bank in vals.get('banks') or []]
         _logger.info("bedoo: company %s applied: %s", company.id, summary)
@@ -201,8 +216,11 @@ class BedooMaintenance(models.AbstractModel):
         if (vat := data.get('vat')) and vat != company.vat:
             write_vals['vat'] = vat
         if currency_code := data.get('currency'):
-            currency = self.env['res.currency'].with_context(active_test=False).search(
-                [('name', '=', currency_code.upper())], limit=1)
+            currency = (
+                self.env['res.currency']
+                .with_context(active_test=False)
+                .search([('name', '=', currency_code.upper())], limit=1)
+            )
             if not currency:
                 raise UserError(self.env._("Unknown currency %s", currency_code))
             if not currency.active:
@@ -225,10 +243,13 @@ class BedooMaintenance(models.AbstractModel):
                     with self.env.cr.savepoint():
                         company.write(vat_vals)
                 except ValidationError as e:
-                    raise UserError(self.env._(
-                        "bedoo: invalid VAT %(vat)s for company.vat; fix config/company/<name>.yaml.\n%(error)s",
-                        vat=vat_vals['vat'], error=e,
-                    )) from e
+                    raise UserError(
+                        self.env._(
+                            "bedoo: invalid VAT %(vat)s for company.vat; fix config/company/<name>.yaml.\n%(error)s",
+                            vat=vat_vals['vat'],
+                            error=e,
+                        )
+                    ) from e
             write_vals.update(vat_vals)
             result.update({k: ('<logo>' if k == 'logo' else v) for k, v in write_vals.items()})
         if registry := data.get('company_registry'):
@@ -252,10 +273,13 @@ class BedooMaintenance(models.AbstractModel):
                 partner.additional_identifiers = identifiers
                 partner.flush_recordset(['additional_identifiers'])
         except ValidationError as e:
-            raise UserError(self.env._(
-                "bedoo: invalid company_registry %(value)s; fix config/company/<name>.yaml.\n%(error)s",
-                value=registry, error=e,
-            )) from e
+            raise UserError(
+                self.env._(
+                    "bedoo: invalid company_registry %(value)s; fix config/company/<name>.yaml.\n%(error)s",
+                    value=registry,
+                    error=e,
+                )
+            ) from e
         return {'BE_EN': value}
 
     @api.model
@@ -281,16 +305,21 @@ class BedooMaintenance(models.AbstractModel):
         name = bank.get('journal_name')
         result = {'iban': sanitized}
         BankAccount = self.env['res.partner.bank'].sudo().with_context(active_test=False)
-        account = BankAccount.search([
-            ('sanitized_account_number', '=', sanitized),
-            ('partner_id', '=', company.partner_id.id),
-        ], limit=1)
+        account = BankAccount.search(
+            [
+                ('sanitized_account_number', '=', sanitized),
+                ('partner_id', '=', company.partner_id.id),
+            ],
+            limit=1,
+        )
         if not account:
-            account = BankAccount.create({
-                'account_number': iban,
-                'partner_id': company.partner_id.id,
-                'bank_bic': bic,
-            })
+            account = BankAccount.create(
+                {
+                    'account_number': iban,
+                    'partner_id': company.partner_id.id,
+                    'bank_bic': bic,
+                }
+            )
             result['account'] = 'created'
         else:
             update = {}
@@ -303,12 +332,20 @@ class BedooMaintenance(models.AbstractModel):
             result['account'] = 'updated' if update else 'unchanged'
 
         Journal = self.env['account.journal'].with_company(company).with_context(active_test=False)
-        journal = Journal.search([('company_id', '=', company.id), ('type', '=', 'bank'),
-                                  ('bank_account_id', '=', account.id)], limit=1)
+        journal = Journal.search(
+            [('company_id', '=', company.id), ('type', '=', 'bank'), ('bank_account_id', '=', account.id)], limit=1
+        )
         if not journal and name:
             # e.g. the generic bank journal created by the chart template
-            journal = Journal.search([('company_id', '=', company.id), ('type', '=', 'bank'),
-                                      ('bank_account_id', '=', False), ('name', '=', name)], limit=1)
+            journal = Journal.search(
+                [
+                    ('company_id', '=', company.id),
+                    ('type', '=', 'bank'),
+                    ('bank_account_id', '=', False),
+                    ('name', '=', name),
+                ],
+                limit=1,
+            )
         if journal:
             update = {}
             if journal.bank_account_id != account:
@@ -321,12 +358,14 @@ class BedooMaintenance(models.AbstractModel):
                 journal.write(update)
             result['journal'] = 'updated' if update else 'unchanged'
         else:
-            journal = Journal.create({
-                'name': name or sanitized,
-                'type': 'bank',
-                'company_id': company.id,
-                'bank_account_id': account.id,
-            })
+            journal = Journal.create(
+                {
+                    'name': name or sanitized,
+                    'type': 'bank',
+                    'company_id': company.id,
+                    'bank_account_id': account.id,
+                }
+            )
             result['journal'] = 'created'
         result['journal_id'] = journal.id
         return result

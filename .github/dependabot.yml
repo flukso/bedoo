@@ -1,0 +1,8 @@
+# Only GitHub Actions versions are bumped automatically; source pins
+# (repos.yaml), base image digests and Python requirements are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,40 @@
+name: bedoo company-neutrality check
+description: >-
+  Runs tools/check-denylist.sh with the denylist taken from a repository secret.
+  The secret's terms are masked in the log. Without a denylist the check warns,
+  except on main and on release tags, where it fails.
+inputs:
+  denylist:
+    description: Multi-line denylist (pass secrets.BEDOO_DENYLIST)
+    required: false
+    default: ""
+  target:
+    description: Arguments for tools/check-denylist.sh, e.g. "." or "--image localhost/bedoo:dev"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check denylist
+      shell: bash
+      env:
+        DENYLIST: ${{ inputs.denylist }}
+        TARGET: ${{ inputs.target }}
+        STRICT: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+      run: |
+        file="$RUNNER_TEMP/bedoo-denylist"
+        # Same filtering as tools/check-denylist.sh: drop comments and blanks.
+        terms="$(printf '%s\n' "$DENYLIST" | sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v '^$' || true)"
+        if [[ -z "$terms" ]]; then
+          msg="secret BEDOO_DENYLIST is empty or unavailable (e.g. a pull request from a fork): company-neutrality check skipped"
+          if [[ "$STRICT" == "true" ]]; then
+            echo "::error::$msg; it is mandatory on main and on release tags"
+            exit 1
+          fi
+          echo "::warning::$msg"
+          exit 0
+        fi
+        while IFS= read -r term; do echo "::add-mask::$term"; done <<<"$terms"
+        (umask 077; printf '%s\n' "$terms" > "$file")
+        trap 'rm -f "$file"' EXIT
+        read -r -a argv <<<"$TARGET"
+        BEDOO_DENYLIST="$file" "$GITHUB_WORKSPACE/tools/check-denylist.sh" "${argv[@]}"

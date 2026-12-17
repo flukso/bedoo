@@ -11,11 +11,13 @@ class IrConfigParameter(models.Model):
 
     def _bedoo_check_peppol_mode_param(self, key, value):
         if key == PEPPOL_MODE_PARAM and str(value or '').strip() == 'prod' and not bedoo_config.prod_allowed():
-            raise UserError(self.env._(
-                "bedoo: %(key)s = prod is only allowed on the production server "
-                "([bedoo] role = prod and peppol_mode = prod).",
-                key=PEPPOL_MODE_PARAM,
-            ))
+            raise UserError(
+                self.env._(
+                    "bedoo: %(key)s = prod is only allowed on the production server "
+                    "([bedoo] role = prod and peppol_mode = prod).",
+                    key=PEPPOL_MODE_PARAM,
+                )
+            )
 
     @api.model_create_multi
     def create(self, vals_list):

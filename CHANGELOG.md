@@ -44,12 +44,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - Git-ignored `config/company/` with committed `example.conf` and `example.yaml` templates.
   - Git-ignored `.bedoo-denylist`, enforced by `tools/check-denylist.sh` and the `.githooks/pre-commit` hook.
 
+- GitHub Actions CI (`.github/workflows/ci.yml`), on push to main, pull requests, manual runs and weekly:
+  - pre-commit lint.
+  - company-neutrality check against the `BEDOO_DENYLIST` repository secret, mandatory on main and on release tags.
+  - dev image build, `bedoo_base` tests in a rootless podman pod, and smoke tests: Peppol prod host blocked, company apply with synthetic data, Peppol status match, backup and clone restore with a new `database.uuid`.
+  - denylist scan of the dev and prod images, and a prod image build.
+- Release workflow (`.github/workflows/release.yml`) on `v<VERSION>` tags:
+  - checks the version, the manifest and the CHANGELOG, then runs the full CI.
+  - pushes the prod image to GHCR with its digest.
+  - generates an SPDX SBOM and a pin list (source shas, base image digests, pip freeze).
+  - creates a GitHub release with the CHANGELOG section as notes.
+- Dependabot for GitHub Actions versions.
+- pre-commit configuration (ruff, ruff-format, xml/yaml/whitespace checks, shellcheck), with ruff settings in `pyproject.toml` and `.shellcheckrc`.
+
 ### Fixed
+- `setup/00-system.sh`: the wkhtmltopdf check no longer pipes into `grep -q`, which could fail under pipefail.
 - `bedoo db init` loads the localized chart of accounts explicitly (`_guess_chart_template` for the company country, so `be_comp` for BE) and refuses to finish with Odoo's generic chart.
   - Odoo 20 defers its automatic chart loading to a hook on the registry object, and that hook was lost when the same run rebuilt the registry to uninstall OdooBot.
   - With `--demo`, demo data is loaded only after the chart (`odoo.modules.loading.force_demo`), because `account`'s demo XML otherwise installs the generic chart first.
 
 ### Changed
+- The dev pod maps the host user to the image's `odoo` user (`--userns=keep-id:uid=1000,gid=1000`), so hosts and CI runners whose uid is not 1000 work.
+- `bedoo_base` Python code is formatted with ruff-format, with no functional change.
 - The `bedoo_base` tests use unique company names, so they also pass on a database where a company has already been applied.
 - `bedoo db init` creates the database with `odoo db init --country BE` (default; `--country` and `--lang` are options) before installing `bedoo_base`, so the company gets the l10n_be `be_comp` chart instead of Odoo's generic chart. Test and prod roles get a generated admin password.
 - The Ponto bank feed is bank-agnostic: it works with any bank Ponto connects to, and no bank is hard-coded.

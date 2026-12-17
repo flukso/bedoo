@@ -15,7 +15,6 @@ PROD_URL = 'https://peppol.api.odoo.com/api/peppol/1/participant_status'
 
 @tagged('post_install', '-at_install', 'bedoo')
 class TestPeppolModeGuard(BedooCase):
-
     def _drop_mode_param(self):
         self.ICP.search([('key', '=', 'account_peppol.edi.mode')]).unlink()
 
@@ -98,7 +97,6 @@ class TestPeppolModeGuard(BedooCase):
 
 @tagged('post_install', '-at_install', 'bedoo')
 class TestPeppolBinding(BedooCase):
-
     def test_binding_written_on_create(self):
         self.create_proxy_user()
         binding = json.loads(self.ICP.get_str('bedoo.peppol_binding'))

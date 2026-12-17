@@ -1,5 +1,7 @@
 # bedoo
 
+[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+
 **bedoo** is a reproducible, containerised **Odoo 20 Community** platform for Belgian companies. It starts with invoicing and accounting under Belgian law, and is designed to grow into stock, CRM, quotations, sales orders and project management.
 
 The repository is **company-neutral**. Everything specific to one company (master data, bank accounts, Peppol IDs, credentials) lives in git-ignored files under `config/company/`, so the same code and images serve any company.
@@ -14,7 +16,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Platform | Pinned sources: Odoo and OCA repos at exact commits through git-aggregator | ✅ |
 | Platform | `bin/bedoo` CLI: dev pod, DB init, tests, backup and restore, company setup | ✅ |
 | Platform | Internal versioning and migrations (`bedoo_base` version and `migrations/`) | 🚧 Phase 1 (version ✅, upgrade command 📋) |
-| Platform | GitHub CI (lint, company-neutrality check, build, tests) and tagged releases | 📋 end of Phase 1 |
+| Platform | GitHub CI (lint, company-neutrality check, build, tests, smoke) and tagged releases (GHCR image, SBOM, pins) | 🚧 workflows written, first GitHub run pending |
 | Accounting | Belgian localisation `l10n_be` (`be_comp` chart of accounts, taxes, fiscal positions); invoice PDF and Peppol BIS 3 UBL export | ✅ |
 | Purchasing | Outgoing purchase orders (`purchase`; no receipts until stock is added), PO to vendor bill | ✅ |
 | Platform | OdooBot (`mail_bot`) disabled: uninstalled on every install and update of `bedoo_base` | ✅ |
@@ -79,6 +81,15 @@ docs/conventions.md        names, paths, pins and interfaces shared by all compo
 tools/check-denylist.sh    company-neutrality check (local git-ignored .bedoo-denylist)
 .githooks/pre-commit       runs the denylist check on staged changes
 PLAN.md                    roadmap, decisions, risks
+.github/
+  workflows/ci.yml         lint, neutrality check, dev image build + tests + smoke, prod image build (push/PR/weekly)
+  workflows/release.yml    on tag v<VERSION>: verify, full CI, push prod image to GHCR, SBOM + pins, GitHub release
+  actions/denylist/        composite action: company-neutrality check with the BEDOO_DENYLIST secret
+  actions/podman-setup/    composite action: rootless podman on the runner
+  dependabot.yml           weekly GitHub Actions version bumps
+.pre-commit-config.yaml    ruff, ruff-format, xml/yaml/whitespace checks, shellcheck
+pyproject.toml             ruff configuration (no Python package)
+.shellcheckrc              shellcheck: follow sourced files relative to the script
 CHANGELOG.md               notable changes per release (Keep a Changelog)
 VERSION                    bedoo release version (= bedoo_base module version)
 ```
@@ -99,6 +110,8 @@ bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country default
 bin/bedoo db init bedoo_test
 bin/bedoo test bedoo_base bedoo_test
 ```
+
+Lint locally with `pre-commit run --all-files`. CI needs the repository secret `BEDOO_DENYLIST` (one term per line). Without it, the neutrality check only warns on pull requests and fails on `main` and on release tags.
 
 Company setup: copy `config/company/example.{conf,yaml}` to `config/company/<name>.{conf,yaml}` (git-ignored), fill them in, set `BEDOO_COMPANY=<name>` in `.env`, then run `bin/bedoo config` and `bin/bedoo company apply <name> <db>`.
 

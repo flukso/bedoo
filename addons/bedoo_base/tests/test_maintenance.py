@@ -32,14 +32,15 @@ COMPANY_VALS = {
 
 @tagged('post_install', '-at_install', 'bedoo')
 class TestMaintenance(BedooCase):
-
     def test_purge_peppol_identity(self):
         user = self.create_proxy_user()
         key = user.private_key_id
-        self.company.sudo().write({
-            'account_peppol_proxy_state': 'receiver',
-            'account_peppol_migration_key': 'placeholder',
-        })
+        self.company.sudo().write(
+            {
+                'account_peppol_proxy_state': 'receiver',
+                'account_peppol_migration_key': 'placeholder',
+            }
+        )
         self.assertTrue(self.ICP.get_str('bedoo.peppol_binding'))
 
         summary = self.env['bedoo.maintenance'].purge_peppol_identity()
@@ -97,16 +98,17 @@ class TestMaintenance(BedooCase):
         self.assertEqual(first['banks'][0]['journal'], 'created')
         self.assertEqual(second['banks'][0]['account'], 'unchanged')
         self.assertEqual(second['banks'][0]['journal'], 'unchanged')
-        accounts = BankAccount.search([
-            ('partner_id', '=', company.partner_id.id),
-            ('sanitized_account_number', '=', 'BE68539007547034'),
-        ])
+        accounts = BankAccount.search(
+            [
+                ('partner_id', '=', company.partner_id.id),
+                ('sanitized_account_number', '=', 'BE68539007547034'),
+            ]
+        )
         self.assertEqual(len(accounts), 1)
         journals = Journal.search([('company_id', '=', company.id), ('bank_account_id', '=', accounts.id)])
         self.assertEqual(len(journals), 1)
         self.assertEqual(journals.name, 'Example Bank')
-        self.assertEqual(
-            Journal.search_count([('company_id', '=', company.id), ('type', '=', 'bank')]), journal_count)
+        self.assertEqual(Journal.search_count([('company_id', '=', company.id), ('type', '=', 'bank')]), journal_count)
 
     def test_apply_company_invalid_vat(self):
         company = self.env['res.company'].create({'name': 'Placeholder company'})
@@ -117,7 +119,6 @@ class TestMaintenance(BedooCase):
 
 @tagged('post_install', '-at_install', 'bedoo')
 class TestOdooBot(BedooCase):
-
     def test_odoobot_not_installed(self):
         module = self.env['ir.module.module'].search([('name', '=', 'mail_bot')])
         self.assertNotIn(module.state, ('installed', 'to upgrade'), "OdooBot (mail_bot) must stay uninstalled")

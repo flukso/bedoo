@@ -41,10 +41,12 @@ class AccountEdiProxyClientUser(models.Model):
     @api.model
     def _bedoo_require_instance_id(self):
         if not bedoo_config.instance_id():
-            raise UserError(self.env._(
-                "bedoo: this server has no instance id. Configure [bedoo] instance_id in the Odoo "
-                "config file (setup/40-config.sh generates one) before connecting to Peppol."
-            ))
+            raise UserError(
+                self.env._(
+                    "bedoo: this server has no instance id. Configure [bedoo] instance_id in the Odoo "
+                    "config file (setup/40-config.sh generates one) before connecting to Peppol."
+                )
+            )
 
     @api.model
     def _bedoo_write_peppol_binding(self, edi_mode):
@@ -61,10 +63,16 @@ class AccountEdiProxyClientUser(models.Model):
 
     @api.model
     def _bedoo_active_peppol_users(self):
-        return self.sudo().with_context(active_test=True).search([
-            ('proxy_type', 'in', self._get_peppol_proxy_types()),
-            ('edi_mode', 'in', BOUND_EDI_MODES),
-        ])
+        return (
+            self.sudo()
+            .with_context(active_test=True)
+            .search(
+                [
+                    ('proxy_type', 'in', self._get_peppol_proxy_types()),
+                    ('edi_mode', 'in', BOUND_EDI_MODES),
+                ]
+            )
+        )
 
     @api.model
     def _bedoo_peppol_guard_error(self, bind_missing=True):
@@ -92,7 +100,8 @@ class AccountEdiProxyClientUser(models.Model):
                     return False
                 self._bedoo_write_peppol_binding('prod' if 'prod' in users.mapped('edi_mode') else users[:1].edi_mode)
                 _logger.warning(
-                    "bedoo: existing Peppol connection had no binding; bound it to instance %s", current_instance)
+                    "bedoo: existing Peppol connection had no binding; bound it to instance %s", current_instance
+                )
                 return False
             return self.env._(
                 "This database has a Peppol connection without a bedoo binding (registered before "
@@ -129,10 +138,12 @@ class AccountEdiProxyClientUser(models.Model):
         return (proxy_type or self.proxy_type) in self._get_peppol_proxy_types()
 
     def _bedoo_raise_prod_not_allowed(self):
-        raise UserError(self.env._(
-            "bedoo: Peppol production mode is only allowed on the production server "
-            "([bedoo] role = prod and peppol_mode = prod)."
-        ))
+        raise UserError(
+            self.env._(
+                "bedoo: Peppol production mode is only allowed on the production server "
+                "([bedoo] role = prod and peppol_mode = prod)."
+            )
+        )
 
     # -------------------------------------------------------------------------
     # Hard stops

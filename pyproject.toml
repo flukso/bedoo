@@ -1,0 +1,27 @@
+# Tooling configuration only: bedoo is not a Python package.
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+extend-exclude = ["src", "run", "backups"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, isort, pyupgrade, bugbear (OCA-ish baseline).
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# Odoo module layout: __init__ imports are re-exports in load order, the manifest is a bare dict.
+"__init__.py" = ["F401", "I001"]
+"__manifest__.py" = ["B018"]
+
+[tool.ruff.lint.isort]
+# OCA import order: stdlib, third party, odoo, odoo.addons, local.
+section-order = ["future", "standard-library", "third-party", "odoo", "odoo-addons", "first-party", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+"odoo" = ["odoo"]
+"odoo-addons" = ["odoo.addons"]
+
+[tool.ruff.format]
+# Odoo core uses single quotes; keep whatever the file uses.
+quote-style = "preserve"

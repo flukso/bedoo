@@ -61,7 +61,7 @@ backups/                  git-ignored
 | Object | Name |
 |---|---|
 | Image | `localhost/bedoo:dev` (prod stage: `localhost/bedoo:<VERSION>`) |
-| Pod | `bedoo-dev`, `--userns=keep-id`, `--add-host peppol.api.odoo.com:0.0.0.0` (podman only allows both on the pod, not on member containers), publishes `127.0.0.1:${BEDOO_HTTP_PORT:-8069}:8069`, `127.0.0.1:${BEDOO_LP_PORT:-8072}:8072`, `127.0.0.1:5678:5678` |
+| Pod | `bedoo-dev`, `--userns=keep-id:uid=1000,gid=1000` (maps the host user to the image's `odoo` user whatever the host uid, e.g. 1001 on GitHub runners), `--add-host peppol.api.odoo.com:0.0.0.0` (podman only allows both on the pod, not on member containers), publishes `127.0.0.1:${BEDOO_HTTP_PORT:-8069}:8069`, `127.0.0.1:${BEDOO_LP_PORT:-8072}:8072`, `127.0.0.1:5678:5678` |
 | DB container | `bedoo-dev-db`, `--user 0:0` (so the entrypoint can initialise the data dir under keep-id), volume `bedoo-dev-pgdata` → `/var/lib/postgresql/data`, env `POSTGRES_USER=odoo`, `POSTGRES_PASSWORD=${BEDOO_DB_PASSWORD}`, `POSTGRES_DB=postgres` |
 | Odoo container | `bedoo-dev-odoo`, volume `bedoo-dev-data` → `/var/lib/bedoo`, bind mounts `./src`, `./addons`, `./repos.yaml` (ro), `./run/odoo.conf` (ro), `./backups` |
 

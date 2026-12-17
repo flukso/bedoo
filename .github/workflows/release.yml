@@ -1,0 +1,157 @@
+# bedoo release: on a tag v<VERSION>, verify the version, rerun the full CI,
+# build and push the prod image to GHCR, and publish a GitHub release with the
+# CHANGELOG section, an SBOM and the source/image pin list.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag, VERSION, manifest and CHANGELOG agree
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          manifest="$(python3 -c 'import ast, sys; print(ast.literal_eval(open(sys.argv[1]).read())["version"])' \
+            addons/bedoo_base/__manifest__.py)"
+          errors=0
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION '$version' is not <odoo>.<minor>.<x>.<y>.<z>"; errors=1; }
+          [[ "$TAG" == "v$version" ]] || { echo "::error::tag $TAG != v$version (VERSION)"; errors=1; }
+          [[ "$manifest" == "$version" ]] || { echo "::error::bedoo_base manifest version $manifest != VERSION $version"; errors=1; }
+          grep -qF "## [$version]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## [$version]' section"; errors=1; }
+          (( errors == 0 ))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  publish:
+    needs: [verify, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: Image name (GHCR needs lowercase)
+        env:
+          REPO: ${{ github.repository }}
+        run: echo "IMAGE=ghcr.io/${REPO,,}" >> "$GITHUB_ENV"
+      - name: Restore pinned sources
+        id: src
+        uses: actions/cache/restore@v4
+        with:
+          path: src
+          key: bedoo-src-${{ hashFiles('repos.yaml') }}
+      - name: Fetch sources (cache miss)
+        if: steps.src.outputs.cache-hit != 'true'
+        run: |
+          bin/bedoo dev build
+          bin/bedoo sources
+      - name: Build prod image
+        run: podman build -f container/Containerfile --target prod -t "localhost/bedoo:$VERSION" .
+      - name: Company-neutrality check (release image)
+        uses: ./.github/actions/denylist
+        with:
+          denylist: ${{ secrets.BEDOO_DENYLIST }}
+          target: --image localhost/bedoo:${{ needs.verify.outputs.version }}
+      - name: Push to GHCR
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GH_ACTOR" --password-stdin
+          podman tag "localhost/bedoo:$VERSION" "$IMAGE:$VERSION"
+          podman push --digestfile "$RUNNER_TEMP/digest" "$IMAGE:$VERSION"
+          digest="$(cat "$RUNNER_TEMP/digest")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest '$digest'"; exit 1; }
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "pushed $IMAGE:$VERSION@$digest"
+      - name: Release assets directory
+        run: mkdir -p dist
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@v0
+        id: syft
+      - name: SBOM (SPDX JSON)
+        # Scanned from a local archive of the pushed image, so the SBOM names it
+        # "bedoo <VERSION>" rather than the registry path (which carries the owner).
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          podman save --format oci-archive -o "$RUNNER_TEMP/bedoo.tar" "localhost/bedoo:$VERSION"
+          "$SYFT" scan "oci-archive:$RUNNER_TEMP/bedoo.tar" \
+            --source-name bedoo --source-version "$VERSION" \
+            -o "spdx-json=dist/bedoo-$VERSION.sbom.spdx.json"
+          rm -f "$RUNNER_TEMP/bedoo.tar"
+      - name: Pins (sources, base images, Python packages)
+        run: |
+          out="dist/bedoo-$VERSION.pins.txt"
+          {
+            echo "# bedoo $VERSION: everything this release was built from"
+            echo
+            echo "## image"
+            echo "bedoo:$VERSION $DIGEST"
+            echo
+            echo "## sources (repos.yaml)"
+            while IFS= read -r dir; do
+              echo "${dir#./} $(git -C "src/${dir#./}" rev-parse HEAD)"
+            done < <(grep -E '^\./[^:]+:$' repos.yaml | tr -d ':')
+            echo
+            echo "## base images (container/Containerfile, container/pod-dev.sh)"
+            grep -hoE '[a-z0-9.-]+\.[a-z]+/[^ "]+@sha256:[0-9a-f]{64}' container/Containerfile container/pod-dev.sh | sort -u
+            echo
+            echo "## python (pip freeze in the image)"
+            podman run --rm "localhost/bedoo:$VERSION" pip freeze --all
+            echo
+            echo "## wkhtmltopdf"
+            podman run --rm "localhost/bedoo:$VERSION" wkhtmltopdf --version
+          } > "$out"
+          cat "$out"
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { f = 1; next } f && /^## \[/ { exit } f' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" \
+            || { echo "::error::CHANGELOG.md section [$VERSION] is empty"; exit 1; }
+          {
+            echo
+            # The registry path is left out on purpose: it carries the repository owner.
+            echo "**Image:** \`bedoo:$VERSION\` in this repository's GHCR package, digest \`$DIGEST\`"
+          } >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: Company-neutrality check (release assets)
+        uses: ./.github/actions/denylist
+        with:
+          denylist: ${{ secrets.BEDOO_DENYLIST }}
+          target: dist ${{ runner.temp }}/notes.md
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --verify-tag \
+            --title "bedoo $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/*

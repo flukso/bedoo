@@ -1,0 +1,31 @@
+# pre-commit hooks for bedoo. Run locally with `pre-commit run --all-files`;
+# CI runs the same command (.github/workflows/ci.yml, job lint).
+# Fetched sources (src/) and runtime directories are never linted.
+exclude: ^(src|run|backups)/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-xml
+      - id: check-yaml
+      - id: end-of-file-fixer
+        exclude: &verbatim ^requirements/odoo\.txt$
+      - id: trailing-whitespace
+        # requirements/odoo.txt is a verbatim upstream copy, refreshed by `bedoo sources`.
+        exclude: *verbatim
+      - id: check-merge-conflict
+      - id: check-executables-have-shebangs
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+        files: ^addons/
+      - id: ruff-format
+        files: ^addons/
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+        files: ^(bin/bedoo|container/pod-dev\.sh|setup/.*\.sh|tools/.*\.sh|\.githooks/pre-commit)$
+        types: [file]

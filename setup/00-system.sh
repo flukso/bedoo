@@ -58,7 +58,8 @@ install_wkhtmltox() {
     wkhtmltopdf --version >/dev/null
 }
 
-if wkhtmltopdf --version 2>/dev/null | grep -q 'with patched qt'; then
+# Process substitution, not a pipe: with pipefail, grep -q may SIGPIPE wkhtmltopdf.
+if grep -q 'with patched qt' < <(wkhtmltopdf --version 2>/dev/null); then
     echo "wkhtmltopdf (patched qt) already installed"
 elif install_wkhtmltox; then
     echo "Installed upstream wkhtmltox (patched qt)"

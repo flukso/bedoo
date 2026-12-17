@@ -1,0 +1,215 @@
+# bedoo CI: lint, company-neutrality check, dev image build + module tests + smoke
+# tests in a rootless podman pod, and the prod image build. Also called by
+# release.yml (workflow_call) before every release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly: catch upstream breakage of the pinned sources and base images.
+    - cron: "17 4 * * 1"
+  workflow_call:
+    secrets:
+      BEDOO_DENYLIST:
+        required: false
+
+permissions:
+  contents: read
+
+# When called from release.yml, github.workflow is the caller's name: no clash.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BEDOO_TEST_DB: bedoo_test
+  BEDOO_CLONE_DB: bedoo_clone
+  BEDOO_PEPPOL_PROD_HOST: peppol.api.odoo.com
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Install pre-commit
+        run: python -m pip install pre-commit
+      - name: pre-commit (ruff, ruff-format, xml/yaml checks, shellcheck)
+        run: pre-commit run --all-files --show-diff-on-failure --color always
+      - name: bash -n
+        run: |
+          for f in bin/bedoo container/pod-dev.sh setup/*.sh tools/*.sh .githooks/pre-commit; do
+            bash -n "$f"
+          done
+
+  neutrality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Company-neutrality check (repository tree)
+        uses: ./.github/actions/denylist
+        with:
+          denylist: ${{ secrets.BEDOO_DENYLIST }}
+          target: .
+
+  build-test:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: Restore pinned sources
+        uses: actions/cache@v4
+        with:
+          path: src
+          key: bedoo-src-${{ hashFiles('repos.yaml') }}
+      - name: Configure (.env with throw-away secrets, run/odoo.conf)
+        run: bin/bedoo config
+      - name: Build dev image
+        run: bin/bedoo dev build
+      - name: Fetch sources at the pins
+        run: |
+          bin/bedoo sources
+          # requirements/odoo.txt must match the pinned Odoo commit.
+          git diff --exit-code -- requirements/odoo.txt
+      - name: Start the dev pod
+        run: |
+          mkdir -p ci-logs
+          bin/bedoo dev up
+          for _ in $(seq 1 120); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8069/web/login || true)"
+            if [[ "$code" == 200 || "$code" == 303 ]]; then
+              echo "/web/login answered $code"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::/web/login did not answer 200/303 (last: $code)"
+          exit 1
+      - name: Create the test database
+        run: bin/bedoo db init "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/db-init.log
+      - name: Test bedoo_base
+        run: |
+          # Odoo exits non-zero when tests fail; the log checks also catch errors
+          # outside test cases and a run that executed no tests at all.
+          bin/bedoo test bedoo_base "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/test-bedoo_base.log
+          grep -E '0 failed, 0 error\(s\) of [1-9][0-9]* tests' ci-logs/test-bedoo_base.log \
+            || { echo "::error::test summary missing or not clean"; exit 1; }
+          if grep -E '^[0-9-]+ [0-9:,]+ [0-9]+ (ERROR|CRITICAL) ' ci-logs/test-bedoo_base.log; then
+            echo "::error::ERROR/CRITICAL lines in the test log"
+            exit 1
+          fi
+      - name: "Smoke: Peppol prod host is blocked in the pod"
+        run: |
+          addr="$(podman exec bedoo-dev-odoo getent hosts "$BEDOO_PEPPOL_PROD_HOST" | awk '{ print $1; exit }')"
+          echo "$BEDOO_PEPPOL_PROD_HOST -> ${addr:-<none>}"
+          [[ "$addr" == "0.0.0.0" ]] || { echo "::error::$BEDOO_PEPPOL_PROD_HOST is not blocked"; exit 1; }
+      - name: "Smoke: company apply with a synthetic sample"
+        run: |
+          # Checksum-valid synthetic identifiers (no real company): BE VAT/KBO and IBAN.
+          out=config/company/ci-sample.yaml
+          sed -e 's/^\(  vat: \)BE0123456789/\1BE0123456749/' \
+              -e 's/^\(  company_registry: \)"0123456789"/\1"0123456749"/' \
+              -e 's/^\(    iban: \)BE00 0000 0000 0000/\1BE71 0961 2345 6769/' \
+              -e 's/^\(  endpoint: \)"0123456789"/\1"0123456749"/' \
+              config/company/example.yaml > "$out"
+          for want in 'vat: BE0123456749' 'company_registry: "0123456749"' 'iban: BE71 0961 2345 6769'; do
+            grep -qF "$want" "$out" || { echo "::error::$out lacks '$want' (example.yaml changed?)"; exit 1; }
+          done
+          bin/bedoo company apply ci-sample "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/company-apply.log
+      - name: "Smoke: Peppol status"
+        run: |
+          bin/bedoo peppol status "$BEDOO_TEST_DB" > ci-logs/peppol-status.json 2> ci-logs/peppol-status.err
+          cat ci-logs/peppol-status.json
+          python3 - ci-logs/peppol-status.json <<'PY'
+          import json, sys
+          status = json.load(open(sys.argv[1]))
+          errors = []
+          if status.get("match") is not True:
+              errors.append(f"match is {status.get('match')!r}, expected true")
+          if status.get("role") != "dev":
+              errors.append(f"role is {status.get('role')!r}, expected 'dev'")
+          if status.get("peppol_mode") != "test":
+              errors.append(f"peppol_mode is {status.get('peppol_mode')!r}, expected 'test'")
+          for e in errors:
+              print(f"::error::peppol status: {e}")
+          sys.exit(1 if errors else 0)
+          PY
+      - name: "Smoke: backup and clone restore (new database.uuid)"
+        run: |
+          bin/bedoo backup "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/backup.log
+          zips=(backups/"$BEDOO_TEST_DB"-*.zip)   # UTC timestamps: glob order is age order
+          zip="${zips[-1]}"
+          # bin/bedoo restore dies when the clone keeps the dump's uuid.
+          bin/bedoo restore "$zip" "$BEDOO_CLONE_DB" 2>&1 | tee ci-logs/restore.log
+          line="$(grep -E '^database\.uuid: dump [0-9a-f-]{36} -> restored [0-9a-f-]{36}$' ci-logs/restore.log)" \
+            || { echo "::error::no uuid line in the restore output"; exit 1; }
+          read -r _ _ old _ _ new <<<"$line"
+          [[ "$old" != "$new" ]] || { echo "::error::clone kept database.uuid $old"; exit 1; }
+          echo "clone uuid $new (dump $old)"
+      - name: Company-neutrality check (dev image)
+        uses: ./.github/actions/denylist
+        with:
+          denylist: ${{ secrets.BEDOO_DENYLIST }}
+          target: --image localhost/bedoo:dev
+      - name: Collect pod logs
+        if: failure()
+        run: |
+          mkdir -p ci-logs
+          podman ps -a --pod > ci-logs/podman-ps.txt 2>&1 || true
+          podman logs bedoo-dev-odoo > ci-logs/bedoo-dev-odoo.log 2>&1 || true
+          podman logs bedoo-dev-db > ci-logs/bedoo-dev-db.log 2>&1 || true
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-test-logs
+          path: ci-logs/
+          retention-days: 14
+      - name: Stop the dev pod
+        if: always()
+        run: bin/bedoo dev down || true
+
+  build-prod:
+    needs: build-test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/podman-setup
+      - name: Restore pinned sources
+        id: src
+        uses: actions/cache/restore@v4
+        with:
+          path: src
+          key: bedoo-src-${{ hashFiles('repos.yaml') }}
+      - name: Fetch sources (cache miss)
+        if: steps.src.outputs.cache-hit != 'true'
+        run: |
+          bin/bedoo dev build
+          bin/bedoo sources
+      - name: Build prod image
+        run: podman build -f container/Containerfile --target prod -t localhost/bedoo:ci .
+      - name: Prod image runs
+        run: podman run --rm localhost/bedoo:ci odoo --version
+      - name: Company-neutrality check (prod image)
+        uses: ./.github/actions/denylist
+        with:
+          denylist: ${{ secrets.BEDOO_DENYLIST }}
+          target: --image localhost/bedoo:ci

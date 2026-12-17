@@ -8,6 +8,9 @@
 #   bedoo-dev-odoo          odoo server, volume bedoo-dev-data, bind mounts of the tree
 #
 # Notes:
+# - keep-id:uid=1000,gid=1000 maps the host user (whatever its uid, e.g. 1001
+#   on CI runners) to the image's `odoo` user, so bind mounts (src/, backups/)
+#   stay writable and the image volumes (owned by 1000) too.
 # - --add-host and --userns are set on the pod: podman refuses them on a
 #   container that joins a pod (it shares the pod's /etc/hosts and namespaces).
 # - Odoo is started through odoo-bin with the subcommand first, because
@@ -34,7 +37,7 @@ pod_create() {
     podman pod exists "$BEDOO_POD" && return 0
     echo "Creating pod $BEDOO_POD" >&2
     podman pod create --name "$BEDOO_POD" \
-        --userns=keep-id \
+        --userns=keep-id:uid=1000,gid=1000 \
         --add-host "$BEDOO_PEPPOL_PROD_HOST:0.0.0.0" \
         -p "127.0.0.1:${BEDOO_HTTP_PORT:-8069}:8069" \
         -p "127.0.0.1:${BEDOO_LP_PORT:-8072}:8072" \
@@ -45,7 +48,7 @@ db_start() {
     pod_create
     if ! ct_exists "$BEDOO_DB_CT"; then
         echo "Creating container $BEDOO_DB_CT" >&2
-        # keep-id makes uid 1000 the default user; postgres must start as root
+        # keep-id makes the image user the default; postgres must start as root
         # so its entrypoint can chown the data dir and drop to the postgres user.
         podman create --name "$BEDOO_DB_CT" --pod "$BEDOO_POD" --user 0:0 \
             -v "$BEDOO_PGDATA_VOL:/var/lib/postgresql/data" \
@@ -59,8 +62,8 @@ db_start() {
 }
 
 db_wait() {
-    local i
-    for i in $(seq 1 60); do
+    local _
+    for _ in $(seq 1 60); do
         # -h localhost: wait for TCP, the entrypoint's init phase only listens on the socket.
         if podman exec "$BEDOO_DB_CT" pg_isready -q -h localhost -U odoo -d postgres 2>/dev/null; then
             return 0
