@@ -1,0 +1,387 @@
+#!/usr/bin/env bash
+# bedoo: host CLI for the bedoo Odoo deployment. See `bedoo help`.
+set -euo pipefail
+
+BEDOO_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+PROG="bedoo"
+
+die() { echo "$PROG: ERROR: $*" >&2; exit 1; }
+info() { echo "$PROG: $*" >&2; }
+
+usage() {
+    cat <<'EOF'
+Usage: bedoo <command> [args]
+
+Dev pod
+  dev build                     build localhost/bedoo:dev (container/Containerfile, target dev)
+  dev up | down | logs [-f] | ps
+  sources                       fetch src/ at the pins in repos.yaml (throw-away container),
+                                refresh requirements/odoo.txt; extra args go to gitaggregate (e.g. --force)
+  config                        (re)generate .env secrets and render run/odoo.conf
+
+Odoo
+  shell [db]                    odoo shell (pipe python code in for scripts)
+  psql [db]                     psql as the odoo role (default db: postgres)
+  odoo <args...>                one-off odoo-bin with run/odoo.conf, e.g.
+                                  bedoo odoo -d bedoo_test -u bedoo_base --stop-after-init
+                                  bedoo odoo db list
+  test <module> [db]            run a module's tests (install or update it); db default bedoo_test
+  db init <db> [--demo]         create <db> and install bedoo_base (demo data only with --demo)
+
+Backup and restore
+  backup <db>                   odoo db dump -> backups/<db>-<UTC timestamp>.zip (with filestore)
+  restore <zip> <db> [--force]  restore as a CLONE: new database.uuid, neutralized, Peppol identity
+                                and bank credentials purged, Peppol mode forced to test
+  restore <zip> <db> --move     disaster recovery on the production server only (BEDOO_ROLE=prod):
+                                keeps database.uuid; bedoo_base checks the instance binding
+
+Company and Peppol
+  company apply <name> <db>     apply config/company/<name>.yaml (git-ignored) to <db>
+  peppol status <db>            print mode, binding and match state
+  peppol purge-identity <db>    delete the Peppol connection, keys and binding of <db>
+
+Repository
+  hooks install                 use .githooks/ (denylist pre-commit check)
+  help
+
+Configuration comes from .env (created from .env.example on first use).
+BEDOO_PEPPOL_MODE=prod is refused unless BEDOO_ROLE=prod.
+EOF
+}
+
+# --- configuration -------------------------------------------------------------
+
+# Parse .env (KEY=VALUE lines) into the environment without executing it.
+load_env() {
+    "$BEDOO_ROOT/setup/40-config.sh" --quiet
+    local line key value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:space:]]*([A-Z_][A-Z0-9_]*)=(.*)$ ]] || continue
+        key="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
+        value="${value%\"}"; value="${value#\"}"
+        value="${value%\'}"; value="${value#\'}"
+        export "$key=$value"
+    done < "$BEDOO_ROOT/.env"
+    : "${BEDOO_ROLE:=dev}" "${BEDOO_PEPPOL_MODE:=test}"
+    : "${BEDOO_HTTP_PORT:=8069}" "${BEDOO_LP_PORT:=8072}"
+    if [[ "$BEDOO_PEPPOL_MODE" == "prod" && "$BEDOO_ROLE" != "prod" ]]; then
+        die "BEDOO_PEPPOL_MODE=prod is only allowed with BEDOO_ROLE=prod (fix .env)"
+    fi
+}
+
+valid_db_name() {
+    [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || die "invalid database name: '$1'"
+}
+
+# shellcheck source=../container/pod-dev.sh
+source "$BEDOO_ROOT/container/pod-dev.sh"
+
+# SQL query on <db>, unaligned output, no headers.
+db_query() {
+    local db="$1" sql="$2"
+    db_start
+    podman exec -i -e PGPASSWORD="$BEDOO_DB_PASSWORD" "$BEDOO_DB_CT" \
+        psql -h localhost -U odoo -d "$db" -XAtq -v ON_ERROR_STOP=1 -c "$sql"
+}
+
+db_exists() {
+    [[ "$(db_query postgres "SELECT 1 FROM pg_database WHERE datname = '$1'")" == "1" ]]
+}
+
+db_uuid() {
+    db_query "$1" "SELECT value FROM ir_config_parameter WHERE key = 'database.uuid'"
+}
+
+# --- commands --------------------------------------------------------------------
+
+cmd_dev() {
+    local sub="${1:-}"; shift || true
+    case "$sub" in
+        build)
+            [[ -f "$BEDOO_ROOT/container/Containerfile" ]] || die "container/Containerfile missing"
+            podman build --target dev -t "$BEDOO_IMAGE_DEV" \
+                -f "$BEDOO_ROOT/container/Containerfile" "$@" "$BEDOO_ROOT"
+            ;;
+        up)   load_env; pod_up ;;
+        down) pod_down ;;
+        logs) pod_logs "$@" ;;
+        ps)   pod_ps ;;
+        *) die "usage: bedoo dev build|up|down|logs|ps" ;;
+    esac
+}
+
+cmd_sources() {
+    image_check
+    local req="$BEDOO_ROOT/requirements/odoo.txt" sha new old=""
+    mkdir -p "$BEDOO_ROOT/src"
+    podman run --rm -i --userns=keep-id \
+        -e HOME=/tmp \
+        -v "$BEDOO_ROOT/src:/opt/bedoo/src" \
+        -v "$BEDOO_ROOT/repos.yaml:/opt/bedoo/repos.yaml:ro" \
+        -v "$BEDOO_ROOT/setup/30-sources.sh:/opt/bedoo/setup/30-sources.sh:ro" \
+        "$BEDOO_IMAGE_DEV" bash /opt/bedoo/setup/30-sources.sh "$@"
+
+    sha="$(git -C "$BEDOO_ROOT/src/odoo" rev-parse HEAD)"
+    new="$(printf '# Verbatim copy of odoo/odoo requirements.txt @ %s (refreshed by `bedoo sources`)\n' "$sha"; cat "$BEDOO_ROOT/src/odoo/requirements.txt")"
+    [[ -f "$req" ]] && old="$(cat "$req")"
+    if [[ "$new" != "$old" ]]; then
+        mkdir -p "$(dirname "$req")"
+        printf '%s\n' "$new" > "$req"
+        if [[ -n "$old" && "$(tail -n +2 <<<"$new")" != "$(tail -n +2 <<<"$old")" ]]; then
+            info "WARNING: requirements/odoo.txt changed: rebuild the image ('bedoo dev build')"
+        else
+            info "requirements/odoo.txt updated (header only or new file)"
+        fi
+    fi
+}
+
+cmd_shell() {
+    load_env
+    if [[ $# -ge 1 ]]; then
+        valid_db_name "$1"
+        odoo_bin shell -d "$1" --no-http "${@:2}"
+    else
+        odoo_bin shell --no-http
+    fi
+}
+
+cmd_psql() {
+    load_env
+    local db="${1:-postgres}"
+    db_psql -d "$db" "${@:2}"
+}
+
+cmd_test() {
+    load_env
+    local module="${1:-}" db="${2:-bedoo_test}" state flag
+    [[ -n "$module" ]] || die "usage: bedoo test <module> [db]"
+    [[ "$module" =~ ^[a-z0-9_]+$ ]] || die "invalid module name: '$module'"
+    valid_db_name "$db"
+    db_exists "$db" || die "database $db does not exist; create it with 'bedoo db init $db'"
+    state="$(db_query "$db" "SELECT state FROM ir_module_module WHERE name = '$module'")"
+    flag="-i"; [[ "$state" == "installed" ]] && flag="-u"
+    # Own HTTP port: HttpCase tests start a server, and 8069 may be taken by bedoo-dev-odoo.
+    odoo_bin -d "$db" "$flag" "$module" --test-enable --test-tags "/$module" \
+        --stop-after-init --http-port 8070 --gevent-port 8073
+}
+
+cmd_db() {
+    local sub="${1:-}"; shift || true
+    case "$sub" in
+        init)
+            load_env
+            local db="${1:-}" demo=()
+            [[ -n "$db" ]] || die "usage: bedoo db init <db> [--demo]"
+            valid_db_name "$db"
+            [[ "${2:-}" == "--demo" ]] && demo=(--with-demo)
+            [[ $# -le 2 ]] || die "usage: bedoo db init <db> [--demo]"
+            db_exists "$db" && die "database $db already exists"
+            # Demo data is off by default in Odoo 20; --with-demo enables it for new databases.
+            odoo_bin -d "$db" -i bedoo_base "${demo[@]}" --stop-after-init
+            ;;
+        *) die "usage: bedoo db init <db> [--demo]" ;;
+    esac
+}
+
+cmd_backup() {
+    load_env
+    local db="${1:-}" ts name
+    [[ -n "$db" ]] || die "usage: bedoo backup <db>"
+    valid_db_name "$db"
+    db_exists "$db" || die "database $db does not exist"
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    name="$db-$ts.zip"
+    mkdir -p "$BEDOO_ROOT/backups"
+    chmod 700 "$BEDOO_ROOT/backups"
+    odoo_bin db dump "$db" "/opt/bedoo/backups/$name"
+    chmod 600 "$BEDOO_ROOT/backups/$name"
+    info "backup written: backups/$name"
+}
+
+# database.uuid stored in a dump zip (plain SQL from `odoo db dump`), or "?".
+zip_uuid() {
+    python3 - "$1" <<'PY' || echo "?"
+import re, sys, zipfile
+pat = re.compile(rb'\tdatabase\.uuid\t([0-9a-f-]{36})\t')
+with zipfile.ZipFile(sys.argv[1]) as z, z.open('dump.sql') as f:
+    for line in f:
+        m = pat.search(line)
+        if m:
+            print(m.group(1).decode())
+            break
+    else:
+        print("?")
+PY
+}
+
+cmd_restore() {
+    load_env
+    local zip="" db="" move=0 force=() arg
+    for arg in "$@"; do
+        case "$arg" in
+            --move)  move=1 ;;
+            --force) force=(--force) ;;
+            -*) die "unknown option $arg" ;;
+            *) if [[ -z "$zip" ]]; then zip="$arg"; elif [[ -z "$db" ]]; then db="$arg"; else die "too many arguments"; fi ;;
+        esac
+    done
+    [[ -n "$zip" && -n "$db" ]] || die "usage: bedoo restore <zip> <db> [--force|--move]"
+    valid_db_name "$db"
+    [[ -f "$zip" ]] || die "no such file: $zip"
+    if (( move )) && [[ "$BEDOO_ROLE" != "prod" ]]; then
+        die "--move keeps the database.uuid (Peppol identity) and is only allowed with BEDOO_ROLE=prod"
+    fi
+
+    # The zip must be visible in the container: backups/ is mounted at /opt/bedoo/backups.
+    local abs ct_path copied=""
+    abs="$(readlink -f "$zip")"
+    if [[ "$abs" == "$BEDOO_ROOT/backups/"* ]]; then
+        ct_path="/opt/bedoo/backups/${abs#"$BEDOO_ROOT/backups/"}"
+    else
+        copied="$BEDOO_ROOT/backups/.restore-$$-$(basename "$abs")"
+        cp "$abs" "$copied"
+        ct_path="/opt/bedoo/backups/$(basename "$copied")"
+    fi
+    # shellcheck disable=SC2064
+    [[ -n "$copied" ]] && trap "rm -f '$copied'" EXIT
+
+    local old_uuid new_uuid was_running=0
+    old_uuid="$(zip_uuid "$abs")"
+
+    # Restore and purge before any server sees the database.
+    if ct_running "$BEDOO_ODOO_CT"; then
+        was_running=1
+        info "stopping $BEDOO_ODOO_CT during the restore"
+        podman stop -t 20 "$BEDOO_ODOO_CT" >/dev/null
+    fi
+
+    if (( move )); then
+        info "PROD restore (--move): database.uuid is kept"
+        odoo_bin db load "${force[@]}" --move "$db" "$ct_path"
+        new_uuid="$(db_uuid "$db")"
+        echo "database.uuid: dump $old_uuid -> restored $new_uuid"
+        odoo_shell_stdin "$db" <<'PY'
+import json
+print("peppol_status:", json.dumps(env['bedoo.maintenance'].peppol_status(), indent=2, default=str))
+PY
+    else
+        info "clone restore: neutralize, new database.uuid, purge Peppol identity and bank credentials"
+        odoo_bin db load "${force[@]}" --neutralize "$db" "$ct_path"
+        odoo_shell_stdin "$db" <<'PY'
+env['bedoo.maintenance'].after_nonprod_restore()
+env.cr.commit()
+PY
+        new_uuid="$(db_uuid "$db")"
+        echo "database.uuid: dump $old_uuid -> restored $new_uuid"
+        if [[ "$old_uuid" == "$new_uuid" ]]; then
+            die "the restored database kept its uuid; do not start a server on $db"
+        fi
+    fi
+
+    if (( was_running )); then
+        podman start "$BEDOO_ODOO_CT" >/dev/null
+        info "restarted $BEDOO_ODOO_CT"
+    fi
+}
+
+cmd_company() {
+    local sub="${1:-}" name="${2:-}" db="${3:-}"
+    [[ "$sub" == "apply" && -n "$name" && -n "$db" ]] || die "usage: bedoo company apply <name> <db>"
+    [[ "$name" =~ ^[A-Za-z0-9_.-]+$ ]] || die "invalid company name: '$name'"
+    valid_db_name "$db"
+    load_env
+    local yaml="$BEDOO_ROOT/config/company/$name.yaml"
+    [[ -f "$yaml" ]] || die "no such file: config/company/$name.yaml"
+    # The YAML is parsed inside the container (PyYAML is in the image); it is
+    # embedded in the code as a string literal because stdin carries the code.
+    # The logo (layout.logo_path, relative to config/company/) is read on the
+    # host and passed as base64 in layout.logo_base64.
+    local header
+    header="$(python3 - "$yaml" <<'PY'
+import base64, os, re, sys
+path = sys.argv[1]
+text = open(path).read()
+logo = None
+m = re.search(r'^\s+logo_path:\s*["\']?([^"\'#\n]*?)["\']?\s*(#.*)?$', text, re.M)
+if m and m.group(1).strip():
+    logo_file = os.path.join(os.path.dirname(path), m.group(1).strip())
+    if not os.path.isfile(logo_file):
+        sys.exit(f"bedoo: ERROR: logo not found: {logo_file}")
+    with open(logo_file, 'rb') as f:
+        logo = base64.b64encode(f.read()).decode()
+print(f"YAML_TEXT = {text!r}")
+print(f"LOGO_BASE64 = {logo!r}")
+PY
+)" || exit 1
+    {
+        printf '%s\n' "$header"
+        cat <<'PY'
+import json, yaml
+vals = yaml.safe_load(YAML_TEXT) or {}
+if LOGO_BASE64:
+    vals.setdefault('layout', {})['logo_base64'] = LOGO_BASE64
+result = env['bedoo.maintenance'].apply_company(vals)
+env.cr.commit()
+print("company applied:", json.dumps(result, indent=2, default=str) if result is not None else "ok")
+PY
+    } | odoo_shell_stdin "$db"
+}
+
+cmd_peppol() {
+    local sub="${1:-}" db="${2:-}"
+    [[ -n "$db" ]] || die "usage: bedoo peppol status|purge-identity <db>"
+    valid_db_name "$db"
+    load_env
+    case "$sub" in
+        status)
+            odoo_shell_stdin "$db" <<'PY'
+import json
+print(json.dumps(env['bedoo.maintenance'].peppol_status(), indent=2, default=str))
+PY
+            ;;
+        purge-identity)
+            if [[ "$BEDOO_ROLE" == "prod" ]]; then
+                local answer
+                read -r -p "This deletes the Peppol identity of '$db' on a PROD server. Type the database name to confirm: " answer
+                [[ "$answer" == "$db" ]] || die "aborted"
+            fi
+            odoo_shell_stdin "$db" <<'PY'
+env['bedoo.maintenance'].purge_peppol_identity()
+env.cr.commit()
+print("Peppol identity purged")
+PY
+            ;;
+        *) die "usage: bedoo peppol status|purge-identity <db>" ;;
+    esac
+}
+
+cmd_hooks() {
+    [[ "${1:-}" == "install" ]] || die "usage: bedoo hooks install"
+    git -C "$BEDOO_ROOT" config core.hooksPath .githooks
+    info "git hooks path set to .githooks"
+    [[ -f "$BEDOO_ROOT/.bedoo-denylist" ]] || info "note: .bedoo-denylist is absent; the pre-commit check is a no-op until you create it"
+}
+
+main() {
+    local cmd="${1:-help}"; shift || true
+    case "$cmd" in
+        help|-h|--help) usage ;;
+        dev)     cmd_dev "$@" ;;
+        sources) cmd_sources "$@" ;;
+        config)  "$BEDOO_ROOT/setup/40-config.sh" ;;
+        shell)   cmd_shell "$@" ;;
+        psql)    cmd_psql "$@" ;;
+        odoo)    load_env; odoo_bin "$@" ;;
+        test)    cmd_test "$@" ;;
+        db)      cmd_db "$@" ;;
+        backup)  cmd_backup "$@" ;;
+        restore) cmd_restore "$@" ;;
+        company) cmd_company "$@" ;;
+        peppol)  cmd_peppol "$@" ;;
+        hooks)   cmd_hooks "$@" ;;
+        *) usage >&2; die "unknown command: $cmd" ;;
+    esac
+}
+
+main "$@"

@@ -1,0 +1,34 @@
+; bedoo Odoo configuration template.
+; Rendered by setup/40-config.sh into run/odoo.conf (mounted read-only at
+; /etc/bedoo/odoo.conf). ${VAR} placeholders come from .env; the BEDOO_CONF_*
+; values are derived from BEDOO_ROLE by setup/40-config.sh.
+; A company overlay config/company/<name>.conf may override any key.
+; Option names checked against odoo/tools/config.py of Odoo 20.0.
+
+[options]
+; odoo/addons (base) and <src>/addons are added by Odoo itself; listed for clarity.
+addons_path = /opt/bedoo/src/odoo/addons,/opt/bedoo/src/oca/mis-builder,/opt/bedoo/src/oca/server-ux,/opt/bedoo/src/oca/reporting-engine,/opt/bedoo/src/oca/l10n-belgium,/opt/bedoo/addons
+data_dir = /var/lib/bedoo
+
+db_host = localhost
+db_port = 5432
+db_user = odoo
+db_password = ${BEDOO_DB_PASSWORD}
+admin_passwd = ${BEDOO_ADMIN_PASSWD}
+list_db = ${BEDOO_CONF_LIST_DB}
+
+; Odoo 20 listens on 127.0.0.1 by default; the pod only publishes on the
+; host's 127.0.0.1, so listening on all interfaces inside the pod is fine.
+http_interface = 0.0.0.0
+http_port = 8069
+gevent_port = 8072
+proxy_mode = ${BEDOO_CONF_PROXY_MODE}
+workers = ${BEDOO_CONF_WORKERS}
+
+; Odoo 20 name of the old --dev option: dev_mode (empty = off).
+dev_mode = ${BEDOO_CONF_DEV_MODE}
+
+[bedoo]
+role = ${BEDOO_ROLE}
+instance_id = ${BEDOO_INSTANCE_ID}
+peppol_mode = ${BEDOO_PEPPOL_MODE}

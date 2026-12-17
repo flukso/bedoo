@@ -1,0 +1,71 @@
+# git-aggregator spec for bedoo sources (see docs/conventions.md "Versions and pins").
+#
+# Paths are relative to the working directory: setup/30-sources.sh runs
+# `gitaggregate` from /opt/bedoo/src (= ./src on the host).
+#
+# How the pins work:
+# - No `target` remote: git-aggregator starts from `git init` instead of a
+#   full clone, so nothing beyond the pinned commit is downloaded.
+# - The only merge is `origin <sha>` with depth 1: `git fetch --depth 1 origin
+#   <sha>` (GitHub allows fetching a reachable commit by sha) and, on the first
+#   run, `git pull` of that sha into the empty branch; on later runs
+#   git-aggregator does `git reset --hard <sha>`.
+# - `shell_command_after` fails the run if HEAD is not exactly the pinned sha.
+#
+# To bump a pin: change the sha in BOTH the merge ref and the check below,
+# update docs/conventions.md, then run `bedoo sources`.
+
+./odoo:
+  defaults:
+    depth: 1
+  remotes:
+    origin: https://github.com/odoo/odoo.git
+  merges:
+    - origin 56b728b20e807dd9ac6dcdec63b668fb0ecfe02b
+  target: bedoo
+  shell_command_after:
+    - test "$(git rev-parse HEAD)" = 56b728b20e807dd9ac6dcdec63b668fb0ecfe02b
+
+./oca/mis-builder:
+  defaults:
+    depth: 1
+  remotes:
+    origin: https://github.com/OCA/mis-builder.git
+  merges:
+    - origin 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+  target: bedoo
+  shell_command_after:
+    - test "$(git rev-parse HEAD)" = 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+
+./oca/server-ux:
+  defaults:
+    depth: 1
+  remotes:
+    origin: https://github.com/OCA/server-ux.git
+  merges:
+    - origin aaf46cb05ee11e278924a72cdc6dab39c6fa489b
+  target: bedoo
+  shell_command_after:
+    - test "$(git rev-parse HEAD)" = aaf46cb05ee11e278924a72cdc6dab39c6fa489b
+
+./oca/reporting-engine:
+  defaults:
+    depth: 1
+  remotes:
+    origin: https://github.com/OCA/reporting-engine.git
+  merges:
+    - origin 945204c0e1efeb1d06138fd10ab61aa661284bf4
+  target: bedoo
+  shell_command_after:
+    - test "$(git rev-parse HEAD)" = 945204c0e1efeb1d06138fd10ab61aa661284bf4
+
+./oca/l10n-belgium:
+  defaults:
+    depth: 1
+  remotes:
+    origin: https://github.com/OCA/l10n-belgium.git
+  merges:
+    - origin e8191ef9ac505f4a822b30c1419c644745be6af1
+  target: bedoo
+  shell_command_after:
+    - test "$(git rev-parse HEAD)" = e8191ef9ac505f4a822b30c1419c644745be6af1

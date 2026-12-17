@@ -1,0 +1,35 @@
+# Company master data template. Copy to config/company/<name>.yaml (git-ignored),
+# fill it in and apply it with:  bedoo company apply <name> <db>
+# All values below are placeholders. Never commit real company data.
+
+company:
+  name: Example BV                  # legal name, as on invoices
+  vat: BE0123456789                 # VAT number with country prefix
+  company_registry: "0123456789"    # KBO/BCE enterprise number (10 digits, quoted)
+  street: Examplestraat 1
+  zip: "1000"                       # quoted: postal codes are strings
+  city: Brussel
+  country_code: BE                  # ISO 3166-1 alpha-2
+  email: info@example.com
+  phone: "+32 2 000 00 00"
+  website: https://www.example.com
+  currency: EUR                     # ISO 4217
+
+# Chart of accounts template from l10n_be: be_comp (companies) or be_asso (associations).
+chart_template: be_comp
+
+# Bank journals: one entry per bank account.
+banks:
+  - journal_name: Bank              # name of the bank journal in Odoo
+    iban: BE00 0000 0000 0000       # placeholder IBAN
+    bic: XXXXBEBB                   # BIC of the bank (placeholder)
+
+# Peppol participant identifiers. Documentation only for now: registration
+# happens in Settings > Accounting > Peppol (test mode outside production).
+peppol:
+  eas: "0208"                       # 0208 = Belgian enterprise number (KBO)
+  endpoint: "0123456789"            # participant id without the scheme
+
+# Document layout.
+layout:
+  logo_path: ""                     # image file relative to config/company/, e.g. example-logo.png

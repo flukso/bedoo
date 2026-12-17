@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Refuse commits whose added lines contain terms from the git-ignored
+# .bedoo-denylist. Enable with `bin/bedoo hooks install`.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+exec "$root/tools/check-denylist.sh" --staged
