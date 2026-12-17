@@ -14,6 +14,12 @@ PHASE2_MODULES = (
     'l10n_be_vat_reports',
     'mis_builder',
 )
+PHASE3_MODULES = (
+    'bedoo_sepa_be_structured',
+    'bedoo_bank_dedup',
+    'bedoo_ponto_payment',
+    'bedoo_invoice_xml_import',
+)
 
 
 @tagged('post_install', '-at_install', 'bedoo')
@@ -22,6 +28,13 @@ class TestInstalledApps(TransactionCase):
         modules = self.env['ir.module.module'].search([('name', 'in', PHASE2_MODULES)])
         states = {m.name: m.state for m in modules}
         for name in PHASE2_MODULES:
+            self.assertEqual(states.get(name), 'installed', name)
+
+    def test_phase3_modules_installed(self):
+        """bedoo's own Phase 3/3b modules come with bedoo_base (and with `bedoo upgrade`)."""
+        modules = self.env['ir.module.module'].search([('name', 'in', PHASE3_MODULES)])
+        states = {m.name: m.state for m in modules}
+        for name in PHASE3_MODULES:
             self.assertEqual(states.get(name), 'installed', name)
 
     def test_accounting_admin_has_full_features(self):

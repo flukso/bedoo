@@ -1,0 +1,4 @@
+id,name,model_id,group_id/id,operation,domain
+access_bedoo_bank_dedup_alias_readonly,bedoo.bank.dedup.alias readonly,bedoo.bank.dedup.alias,account.group_account_readonly,r,
+access_bedoo_bank_dedup_alias_basic,bedoo.bank.dedup.alias basic,bedoo.bank.dedup.alias,account.group_account_basic,crud,
+bedoo_bank_dedup_alias_comp_rule,bedoo bank dedup alias company rule,bedoo.bank.dedup.alias,,crud,"[('company_id', 'in', company_ids)]"

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="bedoo_xml_import_wizard_view_form" model="ir.ui.view">
+        <field name="name">bedoo.xml.import.wizard.form</field>
+        <field name="model">bedoo.xml.import.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Import invoice XML files">
+                <p class="text-muted">
+                    Peppol BIS 3 (UBL) invoices and credit notes, as single XML files or zip archives.
+                    Documents issued by the company become customer invoices that keep their original number;
+                    documents addressed to the company become draft vendor bills.
+                    A document that is already booked, through any channel, is skipped.
+                </p>
+                <group>
+                    <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
+                    <field name="attachment_ids" widget="many2many_binary" string="Files"/>
+                </group>
+                <group>
+                    <group string="Customer documents">
+                        <field name="sale_journal_id" placeholder="Sales – imported (created on first import)" options="{'no_create': True}"/>
+                        <field name="sale_refund_journal_id" options="{'no_create': True}"/>
+                        <field name="post_sales"/>
+                    </group>
+                    <group string="Vendor documents">
+                        <field name="purchase_journal_id" required="1" options="{'no_create': True}"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_import" type="object" string="Import" class="btn-primary" data-hotkey="q"/>
+                    <button special="cancel" string="Cancel" data-hotkey="x"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="bedoo_xml_import_wizard_action" model="ir.actions.act_window">
+        <field name="name">Import invoice XML files</field>
+        <field name="res_model">bedoo.xml.import.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

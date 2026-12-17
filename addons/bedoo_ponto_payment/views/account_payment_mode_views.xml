@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="account_payment_mode_form" model="ir.ui.view">
+        <field name="name">bedoo_ponto_payment.account.payment.mode.form</field>
+        <field name="model">account.payment.mode</field>
+        <field name="inherit_id" ref="account_payment_order.account_payment_mode_form"/>
+        <field name="arch" type="xml">
+            <field name="group_lines" position="after">
+                <field name="ponto_bulk_payment" invisible="payment_type != 'outbound'"/>
+            </field>
+        </field>
+    </record>
+</odoo>

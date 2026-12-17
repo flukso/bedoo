@@ -23,10 +23,10 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Platform | OdooBot (`mail_bot`) disabled: uninstalled on every install and update of `bedoo_base` | ✅ |
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
-| Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |
-| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 443 tests in CI | ✅ Phase 2 (accountant review 📋) |
-| Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 🚧 modules installed (Ponto, CODA with in-source dedup); cross-source dedup 📋 Phase 3 |
-| Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 🚧 payment orders + SEPA pain.001 ✅; Ponto initiation 📋 Phase 3 |
+| Peppol | Bulk import of Peppol BIS 3 XML files or zips (`bedoo_invoice_xml_import`): sales keep their original number in "Sales – imported", purchases become draft bills, import report; hard per-company deduplication on every UBL path (upload, e-mail, Peppol reception) | ✅ Phase 3b (folder polling optional) |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 498 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback; cross-source deduplication with a review queue and CODA balance control (`bedoo_bank_dedup`) | ✅ Phase 3 (to tune with real bank data) |
+| Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
 | AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
@@ -80,6 +80,10 @@ addons/
   bedoo_base/              meta-module, guards, maintenance helpers, migrations/
     tests/test_flow_*.py   end-to-end regression tests: invoicing + Peppol UBL, bank, SEPA, reports + assets, BE VAT
     tests/data/intervat/   official Intervat XSDs (verbatim, sha256 in SOURCES.md)
+  bedoo_sepa_be_structured/ Belgian structured communication in SEPA credit transfers
+  bedoo_bank_dedup/        Ponto/CODA cross-source deduplication, review queue, CODA balance control
+  bedoo_ponto_payment/     payment orders as Ponto bulk payments, with the pain.001 fallback
+  bedoo_invoice_xml_import/ Peppol BIS 3 XML bulk import and the per-company invoice document key
 tests/cli/test_upgrade.sh  CLI regression test: upgrade guards and migrations, constraints check (needs the dev pod)
 docs/conventions.md        names, paths, pins and interfaces shared by all components
 tools/check-denylist.sh    company-neutrality check (local git-ignored .bedoo-denylist)

@@ -1,7 +1,7 @@
 {
     "name": "bedoo base",
     "summary": "bedoo meta-module: installed apps and server-level guards",
-    "version": "20.0.0.2.0",
+    "version": "20.0.0.3.0",
     "category": "Hidden",
     "license": "LGPL-3",
     "author": "bedoo",
@@ -20,6 +20,11 @@
         "account_banking_sepa_credit_transfer",
         "l10n_be_mis_reports_xml",
         "l10n_be_vat_reports",
+        # Phase 3 and 3b: own modules (addons/)
+        "bedoo_sepa_be_structured",
+        "bedoo_bank_dedup",
+        "bedoo_ponto_payment",
+        "bedoo_invoice_xml_import",
     ],
     "data": [
         "data/bedoo_peppol_guard.xml",

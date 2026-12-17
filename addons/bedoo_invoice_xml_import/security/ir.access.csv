@@ -1,0 +1,10 @@
+id,name,model_id,group_id/id,operation,domain
+access_bedoo_xml_import_wizard,bedoo.xml.import.wizard,bedoo.xml.import.wizard,account.group_account_invoice,crud,
+access_bedoo_xml_import_batch_readonly,bedoo.xml.import.batch readonly,bedoo.xml.import.batch,account.group_account_readonly,r,
+access_bedoo_xml_import_batch,bedoo.xml.import.batch,bedoo.xml.import.batch,account.group_account_invoice,cr,
+access_bedoo_xml_import_batch_manager,bedoo.xml.import.batch manager,bedoo.xml.import.batch,account.group_account_manager,crud,
+access_bedoo_xml_import_line_readonly,bedoo.xml.import.line readonly,bedoo.xml.import.line,account.group_account_readonly,r,
+access_bedoo_xml_import_line,bedoo.xml.import.line,bedoo.xml.import.line,account.group_account_invoice,cr,
+access_bedoo_xml_import_line_manager,bedoo.xml.import.line manager,bedoo.xml.import.line,account.group_account_manager,crud,
+bedoo_xml_import_batch_company_rule,XML import batch multi-company,bedoo.xml.import.batch,,crud,"[('company_id', 'in', company_ids)]"
+bedoo_xml_import_line_company_rule,XML import line multi-company,bedoo.xml.import.line,,crud,"[('company_id', 'in', company_ids)]"

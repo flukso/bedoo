@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="account_payment_order_form" model="ir.ui.view">
+        <field name="name">bedoo_ponto_payment.account.payment.order.form</field>
+        <field name="model">account.payment.order</field>
+        <field name="inherit_id" ref="account_payment_order.account_payment_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='open2generated']" position="before">
+                <button name="action_ponto_send" type="object" string="Pay through Ponto" class="oe_highlight"
+                        invisible="state != 'open' or not ponto_available or ponto_state in ('unsigned', 'pending', 'accepted') or payment_file_generated"
+                        confirm="Send this payment order to Ponto as one bulk payment? A signatory then authorises it at the bank."/>
+                <button name="action_ponto_open_redirect" type="object" string="Sign at the bank" class="oe_highlight"
+                        invisible="ponto_state != 'unsigned' or not ponto_redirect_url"/>
+                <button name="action_ponto_refresh" type="object" string="Refresh Ponto status"
+                        invisible="ponto_state not in ('unsigned', 'pending')"/>
+                <button name="action_ponto_cancel" type="object" string="Cancel Ponto payment"
+                        invisible="ponto_state != 'unsigned'"
+                        confirm="Delete the unsigned bulk payment at Ponto? The order goes back to confirmed."/>
+            </xpath>
+            <xpath expr="//header/button[@name='open2generated']" position="attributes">
+                <attribute name="invisible">state != 'open' or ponto_state in ('unsigned', 'pending', 'accepted')</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='generated2uploaded']" position="attributes">
+                <attribute name="invisible">state != 'generated' or ponto_state in ('unsigned', 'pending')</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='action_cancel']" position="attributes">
+                <attribute name="invisible">state not in ['draft', 'open', 'generated'] or ponto_state in ('unsigned', 'pending')</attribute>
+            </xpath>
+            <notebook position="inside">
+                <page name="ponto" string="Ponto" invisible="not ponto_available and not ponto_bulk_payment_id">
+                    <field name="ponto_available" invisible="1"/>
+                    <field name="payment_file_generated" invisible="1"/>
+                    <group>
+                        <group>
+                            <field name="ponto_state"/>
+                            <field name="ponto_status"/>
+                            <field name="ponto_bulk_payment_id"/>
+                            <field name="ponto_account_id"/>
+                        </group>
+                        <group>
+                            <field name="ponto_sent_date"/>
+                            <field name="ponto_last_check"/>
+                            <field name="ponto_redirect_url" widget="url" invisible="ponto_state != 'unsigned'"/>
+                        </group>
+                    </group>
+                </page>
+            </notebook>
+        </field>
+    </record>
+
+    <record id="account_payment_order_tree" model="ir.ui.view">
+        <field name="name">bedoo_ponto_payment.account.payment.order.list</field>
+        <field name="model">account.payment.order</field>
+        <field name="inherit_id" ref="account_payment_order.account_payment_order_tree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="before">
+                <field name="ponto_state" optional="show"/>
+            </field>
+        </field>
+    </record>
+</odoo>

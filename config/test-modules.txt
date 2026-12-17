@@ -2,6 +2,10 @@
 # bedoo's own modules first, then every OCA module bedoo_base depends on (plus the
 # base modules of those stacks). One module per line; '#' starts a comment.
 bedoo_base
+bedoo_sepa_be_structured
+bedoo_bank_dedup
+bedoo_ponto_payment
+bedoo_invoice_xml_import
 account_statement_base
 account_reconcile_oca
 account_statement_import_file

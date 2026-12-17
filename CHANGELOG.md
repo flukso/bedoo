@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- **Phase 3 and 3b** (bedoo 20.0.0.3.0), four own modules installed through `bedoo_base`:
+  - `bedoo_sepa_be_structured`: the Belgian structured communication goes into SEPA credit transfers (pain.001.001.03/.09) as a structured creditor reference (SCOR, issuer BBA, 12 digits) when the creditor's IBAN is Belgian; a wrong check digit or a foreign creditor stays free text; a "Belgian structured (BBA)" communication type, validated when entered by hand.
+  - `bedoo_bank_dedup`: Ponto and CODA feed the same journal without double booking. A per-journal primary feed with a covered-until date, a cross-source matcher (amount, date ±2 days, counterparty account, communication, end-to-end id; configurable per journal), a "Possible duplicates" review queue, aliases so re-imports stay idempotent, and the CODA closing balance checked against the books. A CODA import no longer unlinks a Ponto journal from its provider.
+  - `bedoo_ponto_payment`: pay a payment order as one Ponto SEPA bulk payment, signed at the bank (PSD2 redirect), with a return route, a status cron and manual refresh/cancel. The pain.001 file stays available, with guards against paying twice; refuses to send when the Ponto provider was purged.
+  - `bedoo_invoice_xml_import`: bulk import of Peppol BIS 3 (UBL) XML files or zips with an import report. Sales keep their original number in a "Sales – imported" journal; purchases become draft vendor bills. A unique per-company document key (direction, supplier, number, date, type) refuses duplicates on every UBL import path, including Peppol reception. Optional polling of a server folder inside `[bedoo] xml_import_root`.
 - `PLAN.md` Phase 4: MCP now runs inside Odoo (port of OCA `ai_oca_mcp` plus a `bedoo_mcp` hardening module) instead of a separate container. Read-only access stays a hard guarantee through a read-only database transaction.
 - **Phase 2: the OCA accounting stack on Odoo 20**, installed through `bedoo_base` (version 20.0.0.2.0). It comes from our forks (`20.0-bedoo`): upstream 20.0 migration PRs merged, plus our own ports and fixes.
   - Reconciliation UI: `account_reconcile_oca`.
@@ -17,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - Supplier payments: payment orders with SEPA credit transfer (pain.001).
   - Belgian VAT: the VAT return (`mis_builder`, `l10n_be_mis_reports`) with Intervat XML (`l10n_be_mis_reports_xml`, our port), and the client and intra-EU listings (`l10n_be_vat_reports`, our port).
 - Accounting administrators get "Show Full Accounting Features", which the OCA menus require on Community.
-- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 443 tests.
+- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 498 tests.
 - Regression tests for the checks done by hand, in `bedoo_base` (tagged `bedoo`, each on its own Belgian company with the `be_comp` chart):
   - invoicing: the database chart, BE VAT grids, the invoice PDF, Peppol BIS 3 UBL export, purchase order to vendor bill;
   - bank: auto and manual reconciliation, CODA import and re-import refusal, Ponto setup and pull against a stubbed API (no network), deduplication;

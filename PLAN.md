@@ -201,7 +201,7 @@ Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay
   - *Accountant review* of the VAT return, the listings and the chart before relying on them.
   - Intervat VAT XML: grid 91 (the December advance) is not in the v0_9 schema's grid list, so a return with grid 91 filled will not validate. Ask the accountant whether to drop the wizard field. A grid that nets negative in a quarter also gives an invalid file (the schema only allows positive amounts); the export doesn't guard against it.
   - `account_asset_management`: read-only accountants can't open the Financial Assets report (the group can't read assets, profiles and lines). Billing users and administrators can.
-  - Belgian structured communication (`+++…+++`) goes into SEPA `Ustrd`, not `Strd/CdtrRefInf`. Planned as a small module in Phase 3.
+  - ~~Belgian structured communication (`+++…+++`) goes into SEPA `Ustrd`, not `Strd/CdtrRefInf`.~~ Done in Phase 3 (`bedoo_sepa_be_structured`).
   - `account_asset_management`:
     - A credit note on an asset bill creates a negative asset.
     - Bills posted in bulk, from the dashboard or by the cron create no asset.
@@ -223,7 +223,7 @@ Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay
 
 | Function | Primary | Fallback (always kept working) |
 |---|---|---|
-| Fetch transactions | OCA `account_statement_import_online_ponto`: Ponto Connect API (`api.myponto.com`), scheduled pull per journal | Manual CODA export from the bank, imported with OCA `account_statement_import_coda` (or through Isabel) |
+| Fetch transactions | OCA `account_statement_import_online_ponto`: Ponto's API for custom integrations (`api.myponto.com`), scheduled pull per journal | Manual CODA export from the bank, imported with OCA `account_statement_import_coda` (or through Isabel) |
 | Pay suppliers | Payment initiation through Ponto (bulk payments) from a payment order | pain.001 SEPA file from `account_banking_sepa_credit_transfer`, uploaded in the bank's online banking |
 
 Both fallbacks stay installed, tested and documented in every release. CI runs the CODA import test on every build, so a Ponto outage or a dropped Ponto subscription never blocks bookkeeping.
@@ -254,7 +254,19 @@ Both fallbacks stay installed, tested and documented in every release. CI runs t
 
 *To confirm per bank with Ponto:* bulk payment support for that bank's accounts (support varies by bank), and the Ponto plan or cost for payments.
 
-**Setup:** a Ponto organisation account with the company's bank accounts linked (any Ponto-supported bank, several banks possible), and Ponto Connect API credentials (client ID and secret) stored in the provider record, never in git. Use the Ponto sandbox for dev and test, and live credentials only on the production server. This follows the same rule as Peppol: a non-prod `bedoo restore` also **purges the Ponto credentials** and deactivates the online providers.
+**Setup:** a Ponto organisation account with the company's bank accounts linked (any Ponto-supported bank, several banks possible), and the credentials (client ID and secret) of a Ponto *custom integration*, stored in the provider record, never in git. The integration's scope is chosen in the Ponto dashboard: "AIS" for the feed, "AIS & PIS" to pay, which also needs Isabel's verification of the organisation. This is not Ponto Connect (`api.ibanity.com`, the third-party-provider product with certificates and user tokens). Sandbox or live is decided by the credentials, not the URL. Use the Ponto sandbox for dev and test, and live credentials only on the production server. This follows the same rule as Peppol: a non-prod `bedoo restore` also **purges the Ponto credentials** and deactivates the online providers.
+
+**Phase 3 status, 2026-12-17: built, in `bedoo_base` 20.0.0.3.0.** All Ponto calls are mocked in the tests; nothing has run against the Ponto sandbox yet.
+- `bedoo_sepa_be_structured`: a valid Belgian structured communication on a bill paid to a **Belgian** IBAN goes into pain.001 (.03 and .09) as `Strd/CdtrRefInf` (SCOR, issuer BBA, 12 digits). A wrong check digit or a foreign creditor stays free text (`Ustrd`). Manual entries are validated, structured lines are never grouped.
+- `bedoo_bank_dedup`: per-journal primary feed (Ponto) with an automatic, never-receding covered-until date. CODA lines in the covered period are matched against Ponto lines, and late Ponto lines against CODA lines: amount, date ±2 days, counterparty account, communication (structured or free), end-to-end id; keys configurable per journal. One clear match → skipped and kept as an alias (re-imports stay idempotent); anything unclear → "Possible duplicates" review, never deleted automatically. Every CODA import checks the bank's closing balance against the books and reports any gap. A CODA import no longer unlinks a Ponto journal from its provider (upstream behaviour).
+- `bedoo_ponto_payment`: a confirmed payment order becomes one Ponto SEPA bulk payment; the signatory signs at the bank through Ponto's redirect; a return route, a 30-minute cron and a refresh button follow the status. Accepted → order uploaded and payments posted (bank-statement reconciliation still confirms them); rejected or cancelled → back to open, retry or file. Guards both ways against paying twice (no file while Ponto may pay, no Ponto once a file was generated). Refuses to send when the provider was purged (non-prod restore).
+- Open, to verify in the Ponto sandbox and with real bank data:
+  - which Ponto transaction attributes each bank fills (end-to-end id, internal reference, structured remittance, value date, counterpart reference); tune the dedup keys per journal. Bank fees without keys land in review until "accept amount and date alone" is set.
+  - the structured-remittance format Ponto expects (we send the 12 digits), the `redirectUri` behaviour, per-bank bulk and future-dated support, PIS cost and organisation verification.
+  - whether to post on Ponto's first `accepted-*` status (now) or wait for settlement statuses.
+  - a lost response right after sending a bulk payment: the message should say "check at Ponto first" before suggesting the file.
+  - the primary feed is set per journal by hand; the company config could set it.
+  - two identical payments on the same day both go to review (conservative).
 
 ### Phase 3b: Peppol through Odoo's access point (test everywhere, prod only on the production server)
 The company stays on **Billtobox/Banqup** for live Peppol traffic until the production go-live. Odoo's `account_peppol` is the target.
@@ -309,6 +321,14 @@ The company stays on **Billtobox/Banqup** for live Peppol traffic until the prod
 **Roles of the parallel run:**
 - **Before the cut-over:** the current system remains the **legal book of record**, so VAT returns and annual accounts come from it. bedoo is a **shadow ledger**, checked quarterly (VAT totals, open receivables and payables, bank balances) until the figures match.
 - **After the cut-over:** bedoo becomes the book of record, and Odoo's access point carries Peppol traffic. XML file import stays installed as the **permanent invoice fallback**. If the access point is unreachable, or the migration has to be rolled back to Billtobox, invoices still enter bedoo from exported Peppol XML files. Outgoing invoices can likewise be exported as UBL and sent through another channel.
+
+**Phase 3b status, 2026-12-17: `bedoo_invoice_xml_import` built, in `bedoo_base` 20.0.0.3.0.**
+- Bulk import of Peppol BIS 3 (UBL) files or zips, with an import report (imported, skipped as duplicate with a link, failed with the reason). Documents where the company is the supplier go to "Sales – imported" (a journal flagged "keep original number"; the company's own sales sequence is never touched) and are posted when the totals match the file; documents where it is the customer become draft vendor bills. The original XML and embedded PDF are attached.
+- Hard deduplication on every UBL path (bulk import, journal upload, e-mail alias, `account_peppol` reception), hooked in `account.move._get_edi_decoder`: key = direction, supplier id (BE enterprise numbers normalised), `cbc:ID`, `cbc:IssueDate`, invoice or credit note; unique per company. Cancelled entries keep blocking until a manager releases them.
+- Optional server-folder polling, confined to the `[bedoo] xml_import_root` directory of the server config (off when unset).
+- Upstream `account_edi_ubl_cii` tests that import the same file twice in one company now fail, by design; that suite is not in `bedoo test all`. Note: that suite already has ~40 failures in the bedoo environment without this module (mostly export XML comparisons); to look into.
+- Follow-ups: a refused duplicate on the other paths leaves Odoo's empty draft (as for any decode failure); CII/Factur-X get no key; a guard against re-sending an imported sales invoice through Peppol; a customer credit note reusing an invoice number needs the separate credit-note journal.
+- Not built yet: the test-network registration and send/receive checks below (need a Peppol test registration).
 
 **Testing before go-live (test mode):** register on the Peppol test network, send invoices to and receive them from a second test company, check delivery statuses, import received UBL as draft vendor bills, and check partner Peppol lookups (test SML `acc.edelivery`).
 

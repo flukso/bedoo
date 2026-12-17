@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_bedoo_xml_import_wizard"
+              name="Import invoice XML files"
+              parent="account.menu_finance_entries"
+              action="bedoo_xml_import_wizard_action"
+              groups="account.group_account_invoice"
+              sequence="90"/>
+    <menuitem id="menu_bedoo_xml_import_batch"
+              name="XML import reports"
+              parent="account.menu_finance_entries"
+              action="bedoo_xml_import_batch_action"
+              groups="account.group_account_invoice,account.group_account_readonly"
+              sequence="91"/>
+</odoo>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Does nothing until a company enables "Poll a server folder for XML invoices". -->
+    <record id="ir_cron_xml_import_folders" model="ir.cron">
+        <field name="name">XML invoice import: poll server folders</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="model_id" ref="model_bedoo_xml_import_batch"/>
+        <field name="code">model._cron_import_folders()</field>
+        <field name="state">code</field>
+    </record>
+</odoo>

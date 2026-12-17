@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_account_journal_form_bedoo_dedup" model="ir.ui.view">
+        <field name="name">account.journal.form.bedoo.dedup</field>
+        <field name="model">account.journal</field>
+        <field name="inherit_id" ref="account_statement_import_online.view_account_journal_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='online_bank_statements']" position="after">
+                <group name="bedoo_bank_dedup" string="Duplicate filtering (Ponto and CODA)"
+                       invisible="type != 'bank'" groups="account.group_account_user">
+                    <group>
+                        <field name="bedoo_dedup_primary_feed"/>
+                        <field name="bedoo_dedup_covered_until" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_date_tolerance" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_match_iban" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_match_communication" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_match_end_to_end" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_match_bank_ref" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                        <field name="bedoo_dedup_accept_weak" invisible="bedoo_dedup_primary_feed == 'none'"/>
+                    </group>
+                    <group invisible="not bedoo_dedup_control_date">
+                        <field name="bedoo_dedup_currency_id" invisible="1"/>
+                        <field name="bedoo_dedup_control_date"/>
+                        <field name="bedoo_dedup_control_balance"/>
+                        <field name="bedoo_dedup_control_gap"
+                               decoration-danger="bedoo_dedup_control_gap != 0"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -99,8 +99,9 @@ Odoo 20 accepts unknown keys in `[options]` but logs a warning for each one, so 
 role = dev
 instance_id = <uuid4>
 peppol_mode = test
+; xml_import_root = /var/lib/bedoo/xml-import   (optional; unset = no folder polling)
 ```
-`bedoo_base` reads it with `configparser` from the file at `odoo.tools.config['config']`, via the helper `odoo.addons.bedoo_base.tools.bedoo_config.get(key, default)`. Missing or unreadable section means role `dev`, `peppol_mode` `test` and no instance_id. Missing values always fall back to the safe side.
+`bedoo_base` reads it with `configparser` from the file at `odoo.tools.config['config']`, via the helper `odoo.addons.bedoo_base.tools.bedoo_config.get(key, default)`. Missing or unreadable section means role `dev`, `peppol_mode` `test`, no instance_id and no `xml_import_root` (so `bedoo_invoice_xml_import` polls no server folder; a company's import folder must lie inside this root). Missing values always fall back to the safe side.
 
 ## `bedoo_base` Python interface used by `bin/bedoo` (through `odoo shell`)
 - `env['bedoo.maintenance'].after_nonprod_restore()`: purges the Peppol identity, purges bank credentials (if the models exist), and sets `account_peppol.edi.mode` to the non-prod mode (`test`, or `demo` if configured). It returns and logs the current `database.uuid`. The old uuid can't be known inside the restored DB, so `bin/bedoo restore` reads it from the dump and compares.

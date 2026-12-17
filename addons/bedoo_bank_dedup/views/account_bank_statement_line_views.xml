@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_bedoo_dedup_line_list" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.list.bedoo.dedup</field>
+        <field name="model">account.bank.statement.line</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <list create="0" decoration-warning="bedoo_dedup_state == 'review'">
+                <field name="date"/>
+                <field name="journal_id"/>
+                <field name="payment_ref"/>
+                <field name="partner_name" optional="show"/>
+                <field name="account_number" optional="show"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="amount"/>
+                <field name="bedoo_dedup_source"/>
+                <field name="bedoo_dedup_state"/>
+                <field name="bedoo_dedup_reason" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_bedoo_dedup_line_form" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.form.bedoo.dedup</field>
+        <field name="model">account.bank.statement.line</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <form create="0">
+                <header>
+                    <button name="action_bedoo_dedup_confirm_duplicate" type="object" string="Confirm duplicate"
+                            class="btn-primary" invisible="bedoo_dedup_state != 'review'"
+                            groups="account.group_account_basic"
+                            confirm="This line will be removed and its import id kept as an alias of the remaining candidate."/>
+                    <button name="action_bedoo_dedup_keep" type="object" string="Keep, not a duplicate"
+                            invisible="bedoo_dedup_state != 'review'" groups="account.group_account_basic"/>
+                    <field name="bedoo_dedup_state" widget="statusbar" invisible="not bedoo_dedup_state"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="journal_id" readonly="1"/>
+                            <field name="statement_id" readonly="1"/>
+                            <field name="date" readonly="1"/>
+                            <field name="bedoo_dedup_value_date"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="amount" readonly="1"/>
+                            <field name="payment_ref" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="partner_name" readonly="1"/>
+                            <field name="account_number" readonly="1"/>
+                            <field name="bedoo_dedup_source"/>
+                            <field name="unique_import_id" readonly="1"/>
+                            <field name="bedoo_dedup_communication"/>
+                            <field name="bedoo_dedup_end_to_end"/>
+                            <field name="bedoo_dedup_bank_ref"/>
+                            <field name="bedoo_dedup_reason" invisible="not bedoo_dedup_reason"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="candidates" string="Possible duplicate of" invisible="bedoo_dedup_state != 'review'">
+                            <field name="bedoo_dedup_candidate_ids" readonly="bedoo_dedup_state != 'review'"
+                                   options="{'no_create': True}">
+                                <list>
+                                    <field name="date"/>
+                                    <field name="payment_ref"/>
+                                    <field name="account_number"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="amount"/>
+                                    <field name="bedoo_dedup_source"/>
+                                    <field name="unique_import_id" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="aliases" string="Duplicate import ids" invisible="not bedoo_dedup_alias_ids">
+                            <field name="bedoo_dedup_alias_ids">
+                                <list>
+                                    <field name="unique_import_id"/>
+                                    <field name="source"/>
+                                    <field name="create_date"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_bedoo_dedup_line_search" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.search.bedoo.dedup</field>
+        <field name="model">account.bank.statement.line</field>
+        <field name="priority">100</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="payment_ref"/>
+                <field name="journal_id"/>
+                <field name="account_number"/>
+                <field name="unique_import_id"/>
+                <filter name="bedoo_dedup_review" string="Possible duplicates"
+                        domain="[('bedoo_dedup_state', '=', 'review')]"/>
+                <filter name="bedoo_dedup_kept" string="Kept after review"
+                        domain="[('bedoo_dedup_state', '=', 'kept')]"/>
+                <separator/>
+                <filter name="bedoo_dedup_from_file" string="From a file (CODA)"
+                        domain="[('bedoo_dedup_source', '=', 'file')]"/>
+                <filter name="bedoo_dedup_from_online" string="From the online feed (Ponto)"
+                        domain="[('bedoo_dedup_source', '=', 'online')]"/>
+                <separator/>
+                <filter name="date" string="Date" date="date"/>
+                <group>
+                    <filter name="group_by_journal" string="Journal" context="{'group_by': 'journal_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_bedoo_dedup_lines" model="ir.actions.act_window">
+        <field name="name">Bank duplicate check</field>
+        <field name="res_model">account.bank.statement.line</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('journal_id.type', '=', 'bank')]</field>
+        <field name="context">{'search_default_bedoo_dedup_review': 1}</field>
+        <field name="search_view_id" ref="view_bedoo_dedup_line_search"/>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_bedoo_dedup_line_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_bedoo_dedup_line_form')})]"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No possible duplicates to review</p>
+            <p>A CODA import or a Ponto pull puts a bank line here when it could be a transaction
+               the other source already booked, and the match is not certain.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_bedoo_dedup_lines" action="action_bedoo_dedup_lines"
+              parent="account.account_transactions_menu" sequence="40"
+              groups="account.group_account_basic,account.group_account_readonly"/>
+</odoo>
