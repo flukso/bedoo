@@ -24,6 +24,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - `repos.yaml` and `setup/30-sources.sh`: Odoo 20.0 and the OCA repos (mis-builder, server-ux, reporting-engine, l10n-belgium), shallowly pinned at exact commits.
   - `setup/40-config.sh`: generates `.env` secrets and the per-server instance id, and renders `run/odoo.conf` with the `[bedoo]` section and the company overlay. Refuses `peppol_mode = prod` unless `role = prod`.
   - `setup/host-podman.sh`: one-time check of the dev host's podman setup.
+- Container image (`container/Containerfile`, stages `base`, `dev`, `prod`):
+  - Base is Debian 13 slim, pinned by digest, with Python 3.13 in `/opt/bedoo/venv`, the PostgreSQL 17 client, and locales en_US, nl_BE and fr_BE.
+  - wkhtmltopdf 0.12.6.1 (patched qt), verified by sha256.
+  - Non-root user `odoo` (uid 1000).
+  - An `odoo` wrapper that passes subcommands (`db`, `shell`, ...) through.
+  - `requirements/odoo.txt` is a verbatim copy of Odoo's requirements at the pinned commit; `requirements/bedoo.txt` holds the pinned extras. debugpy and inotify go into the dev stage only.
+  - `.containerignore` keeps `.git`, `.env`, `run/`, `backups/`, `config/company/` and the denylist out of every image.
 - Company-neutral repository:
   - Git-ignored `config/company/` with committed `example.conf` and `example.yaml` templates.
   - Git-ignored `.bedoo-denylist`, enforced by `tools/check-denylist.sh` and the `.githooks/pre-commit` hook.

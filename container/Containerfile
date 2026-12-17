@@ -1,0 +1,56 @@
+# bedoo image: Odoo 20 Community on Debian 13 (trixie).
+# Build context = repo root, e.g.:
+#   podman build -f container/Containerfile --target dev  -t localhost/bedoo:dev .
+#   podman build -f container/Containerfile --target prod -t localhost/bedoo:$(cat VERSION) .
+# Stages: base -> dev (sources bind-mounted at runtime) and base -> prod (sources baked in).
+# Company configuration never enters the image (see .containerignore).
+
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    VIRTUAL_ENV=/opt/bedoo/venv \
+    PATH=/opt/bedoo/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+COPY setup/00-system.sh /opt/bedoo/setup/00-system.sh
+RUN /opt/bedoo/setup/00-system.sh
+# Set only after 00-system.sh has generated the locales.
+ENV LANG=en_US.UTF-8 \
+    LC_ALL=en_US.UTF-8
+
+COPY requirements/ /opt/bedoo/requirements/
+COPY setup/10-python.sh /opt/bedoo/setup/10-python.sh
+RUN /opt/bedoo/setup/10-python.sh
+
+RUN groupadd --gid 1000 odoo \
+ && useradd --uid 1000 --gid 1000 --home-dir /var/lib/bedoo --no-create-home --shell /bin/bash odoo \
+ && mkdir -p /opt/bedoo/src /opt/bedoo/addons /etc/bedoo /var/lib/bedoo \
+ && chown odoo:odoo /opt/bedoo /opt/bedoo/src /opt/bedoo/addons /etc/bedoo /var/lib/bedoo \
+ && printf '%s\n' \
+      '#!/bin/sh' \
+      '# Odoo only detects a subcommand (db, shell, ...) as the first argument.' \
+      'bin=/opt/bedoo/src/odoo/odoo-bin conf=/etc/bedoo/odoo.conf' \
+      'case "${1-}" in' \
+      '  ""|-*) exec python "$bin" -c "$conf" "$@" ;;' \
+      '  *) cmd=$1; shift; exec python "$bin" "$cmd" -c "$conf" "$@" ;;' \
+      'esac' \
+      > /usr/local/bin/odoo \
+ && chmod 0755 /usr/local/bin/odoo
+
+WORKDIR /var/lib/bedoo
+EXPOSE 8069 8072
+
+# ---------------------------------------------------------------------------
+# dev: src/, addons/, repos.yaml and run/odoo.conf are bind-mounted by bin/bedoo.
+FROM base AS dev
+RUN /opt/bedoo/setup/10-python.sh --dev
+USER odoo
+EXPOSE 8069 8072 5678
+CMD ["odoo"]
+
+# ---------------------------------------------------------------------------
+# prod: pinned sources and bedoo addons baked in; no dev tools.
+FROM base AS prod
+COPY --chown=odoo:odoo src/ /opt/bedoo/src/
+COPY --chown=odoo:odoo addons/ /opt/bedoo/addons/
+USER odoo
+CMD ["odoo"]

@@ -1,0 +1,15 @@
+# Build context is the repo root. Company data must never enter an image.
+.git
+**/.git
+.gitignore
+.env
+.bedoo-denylist
+backups/
+run/
+config/company/
+# src/ and addons/ stay in the context: the prod stage copies them.
+**/__pycache__
+**/*.py[co]
+.venv/
+.idea/
+.vscode/
