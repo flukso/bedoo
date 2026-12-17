@@ -1,0 +1,1 @@
+Data migrations of `bedoo_base`: `migrations/<version>/{pre,post}-migrate.py`, each defining `migrate(cr, version)`. Odoo runs them on `-u bedoo_base` when the module version increases to `<version>`.

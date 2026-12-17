@@ -61,9 +61,9 @@ backups/                  git-ignored
 | Object | Name |
 |---|---|
 | Image | `localhost/bedoo:dev` (prod stage: `localhost/bedoo:<VERSION>`) |
-| Pod | `bedoo-dev`, publishes `127.0.0.1:${BEDOO_HTTP_PORT:-8069}:8069`, `127.0.0.1:${BEDOO_LP_PORT:-8072}:8072`, `127.0.0.1:5678:5678` |
-| DB container | `bedoo-dev-db`, volume `bedoo-dev-pgdata` → `/var/lib/postgresql/data`, env `POSTGRES_USER=odoo`, `POSTGRES_PASSWORD=${BEDOO_DB_PASSWORD}`, `POSTGRES_DB=postgres` |
-| Odoo container | `bedoo-dev-odoo`, volume `bedoo-dev-data` → `/var/lib/bedoo`, `--add-host peppol.api.odoo.com:0.0.0.0` |
+| Pod | `bedoo-dev`, `--userns=keep-id`, `--add-host peppol.api.odoo.com:0.0.0.0` (podman only allows both on the pod, not on member containers), publishes `127.0.0.1:${BEDOO_HTTP_PORT:-8069}:8069`, `127.0.0.1:${BEDOO_LP_PORT:-8072}:8072`, `127.0.0.1:5678:5678` |
+| DB container | `bedoo-dev-db`, `--user 0:0` (so the entrypoint can initialise the data dir under keep-id), volume `bedoo-dev-pgdata` → `/var/lib/postgresql/data`, env `POSTGRES_USER=odoo`, `POSTGRES_PASSWORD=${BEDOO_DB_PASSWORD}`, `POSTGRES_DB=postgres` |
+| Odoo container | `bedoo-dev-odoo`, volume `bedoo-dev-data` → `/var/lib/bedoo`, bind mounts `./src`, `./addons`, `./repos.yaml` (ro), `./run/odoo.conf` (ro), `./backups` |
 
 Containers in the pod share the network namespace, so `db_host = localhost` and `db_port = 5432`.
 
@@ -89,9 +89,13 @@ peppol_mode = test
 `bedoo_base` reads it with `configparser` from the file at `odoo.tools.config['config']`, via the helper `odoo.addons.bedoo_base.tools.bedoo_config.get(key, default)`. Missing or unreadable section means role `dev`, `peppol_mode` `test` and no instance_id. Missing values always fall back to the safe side.
 
 ## `bedoo_base` Python interface used by `bin/bedoo` (through `odoo shell`)
-- `env['bedoo.maintenance'].after_nonprod_restore()`: purges the Peppol identity, purges bank credentials (if the models exist), forces `account_peppol.edi.mode = test`, and logs the old and new `database.uuid`.
+- `env['bedoo.maintenance'].after_nonprod_restore()`: purges the Peppol identity, purges bank credentials (if the models exist), and sets `account_peppol.edi.mode` to the non-prod mode (`test`, or `demo` if configured). It returns and logs the current `database.uuid`. The old uuid can't be known inside the restored DB, so `bin/bedoo restore` reads it from the dump and compares.
 - `env['bedoo.maintenance'].purge_peppol_identity()`: deletes the Peppol `account_edi_proxy_client.user` rows and their `certificate.key` records, runs `res.company._reset_peppol_configuration()`, and clears the `bedoo.peppol_binding` parameter.
-- `env['bedoo.maintenance'].apply_company(vals: dict)`: applies `config/company/<name>.yaml` (parsed to a dict on the host or in the container).
+- `env['bedoo.maintenance'].apply_company(vals: dict)`: applies `config/company/<name>.yaml`, parsed inside the container. The logo arrives as `vals['layout']['logo_base64']`.
+  - An invalid VAT or KBO number raises a clear `UserError`.
+  - `company_registry` maps to the partner's `additional_identifiers['BE_EN']`, because Odoo 20 has no `company_registry` field.
+  - The chart template is loaded only if the company has none yet.
+  - Banks are matched by IBAN. Running it again changes nothing.
 - `env['bedoo.maintenance'].peppol_status()`: returns a dict with mode, binding and match state.
 
 ## `bin/bedoo` commands (Phase 1)
@@ -104,10 +108,15 @@ bedoo shell [db]                odoo shell
 bedoo psql [db]
 bedoo odoo <args...>            one-off `odoo <args>` in the pod (e.g. -d bedoo_test -i bedoo_base --stop-after-init)
 bedoo test <module> [db]        odoo --test-enable --stop-after-init -i/-u <module>
-bedoo db init <db> [--demo]     create a DB with bedoo_base installed
+bedoo db init <db> [--demo] [--country CC] [--lang xx_XX]
+                                `odoo db init --country` (default BE, so l10n_be's be_comp chart is used),
+                                then install bedoo_base; admin/admin on dev only
 bedoo backup <db>               odoo db dump (zip incl. filestore) -> backups/<db>-<UTC timestamp>.zip
 bedoo restore <zip> <db>        non-prod: odoo db load --neutralize (copy mode = new uuid) + after_nonprod_restore()
                                 prod: odoo db load --move, only if BEDOO_ROLE=prod and the instance binding matches
 bedoo company apply <name> <db>
 bedoo peppol status|purge-identity <db>
 ```
+
+## Peppol binding (`ir.config_parameter` `bedoo.peppol_binding`)
+JSON `{database_uuid, database_name, instance_id, edi_mode, bound_at}`. It is written when a test or prod Peppol connection is created. Any difference in uuid, **database name** or instance id blocks Peppol traffic. The database name catches same-server copies (`createdb -T`), which keep both the uuid and the instance id. Consequence: a prod disaster-recovery restore (`--move`) must use the **same database name**.

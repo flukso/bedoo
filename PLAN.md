@@ -134,7 +134,7 @@ A **major** upgrade (Odoo 20 → 21) is a separate procedure through OCA **OpenU
    - Base images: `debian:trixie-slim@sha256:8aa5a7bf…` and `postgres:17-trixie@sha256:2c8b5bd9…`.
    - Odoo 20's `requirements.txt` already pins Trixie versions (e.g. psycopg2 2.9.10, lxml 5.4.0, gevent 24.11.1), so the venv uses Debian 13's Python 3.13 as is.
 3. `bedoo dev build` builds the image, `bedoo sources` fetches `src/`, and `bedoo dev up` starts the pod.
-4. Create DB `bedoo_dev` (with demo data) and `bedoo_test` (without), then install `bedoo_base`. It pulls in `l10n_be`, `account`, `purchase` and `account_edi_ubl_cii`. `account_peppol` and `purchase_edi_ubl_bis3` auto-install with them. Purchase is limited to outgoing POs, so `purchase_stock` stays out. `bedoo_base` sets `account_peppol.edi.mode = test` and installs the **Peppol prod guard** (see Phase 3b).
+4. Create DB `bedoo_dev` (with demo data) and `bedoo_test` (without) with `bedoo db init`, which runs `odoo db init --country BE` **before** installing `bedoo_base`, so the company gets l10n_be's `be_comp` chart and not Odoo's generic one. It pulls in `l10n_be`, `account`, `purchase` and `account_edi_ubl_cii`. `account_peppol` and `purchase_edi_ubl_bis3` auto-install with them. Purchase is limited to outgoing POs, so `purchase_stock` stays out. `bedoo_base` sets `account_peppol.edi.mode = test` and installs the **Peppol prod guard** (see Phase 3b).
 5. Copy `config/company/example.*` to a git-ignored `config/company/<name>.*`, fill it in, and run `bedoo company apply <name>`. It configures the KBO number, VAT number, BE chart of accounts, fiscal positions (BE, intra-EU reverse charge, export outside the EU), document layouts NL/FR/EN.
 6. Register the dev company on the **Peppol test network** (`test` mode, using the test participant ID agreed for dev), then send a UBL BIS 3 invoice between two test companies and receive one back.
 
@@ -234,8 +234,10 @@ The company stays on **Billtobox/Banqup** for live Peppol traffic until the prod
      - **Prod restore** (disaster recovery on the production server only): `odoo db load --move`, which keeps the uuid so the Peppol connection survives. It is refused unless `bedoo_peppol_mode = prod` **and** the instance binding below matches.
    - **Layer B, runtime binding, which also catches clones made outside the tooling:**
      - Every server gets a unique `bedoo_instance_id` (`[bedoo] instance_id` in `odoo.conf`), generated once per host or container deployment by `setup/40-config.sh`, never copied, and kept in `.env`.
-     - When a Peppol connection is created, `bedoo_base` stores the binding `bedoo.peppol_binding = {database.uuid, bedoo_instance_id, edi_mode}` in the DB.
-     - Before **every** Peppol proxy request (an override of `account_edi_proxy_client.user._make_request` and of `PeppolIAPConnector`) and in the Peppol crons, the stored binding is compared with the live `database.uuid` plus the `bedoo_instance_id` from `odoo.conf`.
+     - When a Peppol connection is created, `bedoo_base` stores the binding `bedoo.peppol_binding = {database.uuid, database name, bedoo_instance_id, edi_mode}` in the DB.
+     - The database name catches copies on the same server, such as `createdb -T` or a raw restore under another name, which keep both the uuid and the instance id.
+     - A prod disaster-recovery restore therefore has to keep the same database name.
+     - Before **every** Peppol proxy request (an override of `account_edi_proxy_client.user._make_request` and of `PeppolIAPConnector`) and in the Peppol crons, the stored binding is compared with the live `database.uuid`, the database name, and the `bedoo_instance_id` from `odoo.conf`.
      - On a mismatch, the request is **refused**. The Peppol crons skip with an error log, and a banner in Settings says "This database is a clone of a Peppol-registered instance; its Peppol identity belongs to `<instance>`".
      - The only way out is an explicit `bedoo peppol purge-identity`, which runs the same purge as above. There is deliberately no "adopt" button; re-binding on prod happens only through a prod restore.
    - This applies in **test** mode too: two dev clones sharing a test registration would steal each other's test traffic.

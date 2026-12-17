@@ -31,9 +31,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - An `odoo` wrapper that passes subcommands (`db`, `shell`, ...) through.
   - `requirements/odoo.txt` is a verbatim copy of Odoo's requirements at the pinned commit; `requirements/bedoo.txt` holds the pinned extras. debugpy and inotify go into the dev stage only.
   - `.containerignore` keeps `.git`, `.env`, `run/`, `backups/`, `config/company/` and the denylist out of every image.
+- `bedoo_base` module (20.0.0.1.0): meta-module depending on `l10n_be`, `account`, `purchase`, `account_edi_ubl_cii` and `account_peppol`.
+  - **Peppol prod guard:**
+    - Odoo's prod fallback in `_get_peppol_edi_mode` is downgraded to the non-prod mode.
+    - Hard stops on prod Peppol proxy users, on requests to `peppol.api.odoo.com`, on `PeppolIAPConnector` in prod, and on setting `account_peppol.edi.mode = prod`.
+    - The Peppol mode parameter is enforced on every install and update.
+  - **Peppol identity binding:** `{database_uuid, database_name, instance_id, edi_mode}` is stored when a connection is created. On any mismatch, requests are refused and the Peppol crons are skipped, with a settings banner.
+  - **`bedoo.maintenance`:** `purge_peppol_identity`, `purge_bank_credentials`, `after_nonprod_restore`, `apply_company` (idempotent, validates VAT and KBO numbers) and `peppol_status`.
+  - 24 tests. Upstream `account_peppol` tests still pass with the module installed.
 - Company-neutral repository:
   - Git-ignored `config/company/` with committed `example.conf` and `example.yaml` templates.
   - Git-ignored `.bedoo-denylist`, enforced by `tools/check-denylist.sh` and the `.githooks/pre-commit` hook.
 
 ### Changed
+- `bedoo db init` creates the database with `odoo db init --country BE` (default; `--country` and `--lang` are options) before installing `bedoo_base`, so the company gets the l10n_be `be_comp` chart instead of Odoo's generic chart. Test and prod roles get a generated admin password.
 - The Ponto bank feed is bank-agnostic: it works with any bank Ponto connects to, and no bank is hard-coded.

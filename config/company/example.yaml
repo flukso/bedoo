@@ -4,8 +4,8 @@
 
 company:
   name: Example BV                  # legal name, as on invoices
-  vat: BE0123456789                 # VAT number with country prefix
-  company_registry: "0123456789"    # KBO/BCE enterprise number (10 digits, quoted)
+  vat: BE0123456789                 # VAT number with country prefix (this placeholder deliberately fails the BE checksum)
+  company_registry: "0123456789"    # KBO/BCE enterprise number (10 digits, quoted); stored as identifier BE_EN
   street: Examplestraat 1
   zip: "1000"                       # quoted: postal codes are strings
   city: Brussel

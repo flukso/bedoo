@@ -4,21 +4,21 @@
 
 The repository is **company-neutral**. Everything specific to one company (master data, bank accounts, Peppol IDs, credentials) lives in git-ignored files under `config/company/`, so the same code and images serve any company.
 
-> Status: **Phase 1 in progress.** This covers the dev environment, the container image, `bedoo_base` and the Peppol safety guards. See [PLAN.md](PLAN.md) for the full roadmap.
+> Status: **Phase 1 in progress.** The dev environment, container image, `bedoo_base` and Peppol safety guards are working. GitHub CI and releases are next. See [PLAN.md](PLAN.md) for the full roadmap.
 
 ## Features
 
 | Area | Feature | Status |
 |---|---|---|
-| Platform | Debian 13 (trixie) container image, Python 3.13, PostgreSQL 17, rootless podman | 🚧 Phase 1 |
-| Platform | Pinned sources: Odoo and OCA repos at exact commits through git-aggregator | 🚧 Phase 1 |
-| Platform | `bin/bedoo` CLI: dev pod, DB init, tests, backup and restore, company setup | 🚧 Phase 1 |
-| Platform | Internal versioning and migrations (`bedoo_base` version and `migrations/`) | 🚧 Phase 1 |
+| Platform | Debian 13 (trixie) container image, Python 3.13, PostgreSQL 17, rootless podman | ✅ |
+| Platform | Pinned sources: Odoo and OCA repos at exact commits through git-aggregator | ✅ |
+| Platform | `bin/bedoo` CLI: dev pod, DB init, tests, backup and restore, company setup | ✅ |
+| Platform | Internal versioning and migrations (`bedoo_base` version and `migrations/`) | 🚧 Phase 1 (version ✅, upgrade command 📋) |
 | Platform | GitHub CI (lint, company-neutrality check, build, tests) and tagged releases | 📋 end of Phase 1 |
-| Accounting | Belgian localisation `l10n_be` (chart of accounts, taxes, fiscal positions) | 🚧 Phase 1 |
-| Purchasing | Outgoing purchase orders (`purchase`; no receipts until stock is added) | 🚧 Phase 1 |
-| Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | 🚧 Phase 1 (guards) |
-| Peppol | Clone protection: the Peppol identity (`database.uuid`) is bound to one server instance | 🚧 Phase 1 |
+| Accounting | Belgian localisation `l10n_be` (`be_comp` chart of accounts, taxes, fiscal positions); invoice PDF and Peppol BIS 3 UBL export | ✅ |
+| Purchasing | Outgoing purchase orders (`purchase`; no receipts until stock is added), PO to vendor bill | ✅ |
+| Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
+| Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |
 | Accounting | OCA reports ported to 20.0: Belgian P&L, balance sheet, VAT return with Intervat XML, client listing, GL, trial balance, assets, reconciliation | 📋 Phase 2 |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 📋 Phase 3 |
@@ -94,7 +94,8 @@ bin/bedoo config                 # creates .env (secrets, instance id) and run/o
 bin/bedoo dev build              # build localhost/bedoo:dev
 bin/bedoo sources                # fetch pinned Odoo + OCA sources into src/
 bin/bedoo dev up                 # start PostgreSQL + Odoo → http://127.0.0.1:8069
-bin/bedoo db init bedoo_dev --demo
+bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart)
+bin/bedoo db init bedoo_test
 bin/bedoo test bedoo_base bedoo_test
 ```
 
