@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- OCA `ai_tool` and `ai_oca_mcp` (current 19.0, with OAuth 2.1, AI scopes, rate limit, network allowlist and hashed keys) ported to Odoo 20 in our fork of OCA/ai and pinned in `repos.yaml`, with two fixes: a failed tool's pending writes were committed, and a non-object request body was accepted. Not installed yet: `bedoo_mcp` (Phase 4) comes first.
 - **Phase 3 and 3b** (bedoo 20.0.0.3.0), four own modules installed through `bedoo_base`:
   - `bedoo_sepa_be_structured`: the Belgian structured communication goes into SEPA credit transfers (pain.001.001.03/.09) as a structured creditor reference (SCOR, issuer BBA, 12 digits) when the creditor's IBAN is Belgian; a wrong check digit or a foreign creditor stays free text; a "Belgian structured (BBA)" communication type, validated when entered by hand.
   - `bedoo_bank_dedup`: Ponto and CODA feed the same journal without double booking. A per-journal primary feed with a covered-until date, a cross-source matcher (amount, date ±2 days, counterparty account, communication, end-to-end id; configurable per journal), a "Possible duplicates" review queue, aliases so re-imports stay idempotent, and the CODA closing balance checked against the books. A CODA import no longer unlinks a Ponto journal from its provider.

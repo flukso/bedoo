@@ -34,7 +34,7 @@ Scope: invoicing and accounting first. Stock, CRM/leads, quotations, sales order
 | GL, trial balance, aged balances | `account_financial_report` (account-financial-reporting) | ✅ | ❌ |
 | SEPA payment files (pain.001) | `account_payment_order`, `account_banking_sepa_credit_transfer` (bank-payment) | ✅ | ❌ (branch empty) |
 | MIS engine and dependencies | `mis_builder`, `date_range`, `report_xlsx` | ✅ | ✅ |
-| MCP | `ai_oca_mcp` (ai) | – | 19.0 only |
+| MCP | `ai_oca_mcp` (ai) | – | 19.0 only; ported in our fork |
 | Responsive backend UI | `web_responsive` (web) | ✅ | ✅ (merged 2026-10) |
 
 **Bottom line:** the porting work is not only in `l10n-belgium`. The modules that matter most for daily work are the reconciliation widget, assets, payment orders and financial reports, and they live in other OCA repos. They are a prerequisite for everything else.
@@ -395,7 +395,7 @@ Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: 
 **Decision (2026-12-17): MCP runs inside Odoo as modules, not as a separate container.** It ships in the same image, is upgraded by the same `bedoo upgrade`, and needs no extra deployment.
 
 **Building blocks:**
-- **OCA `ai_oca_mcp` + `ai_tool`** (OCA/ai, 19.0, AGPL-3; not yet on 20.0), ported into our fork `ai` (`20.0-bedoo`, per-module `20.0-mig-*` branches, same rules as Phase 2). It provides:
+- **OCA `ai_oca_mcp` + `ai_tool`** (OCA/ai, 19.0, AGPL-3), ported into our fork `ai` (`20.0-bedoo`, per-module `20.0-mig-*` branches, same rules as Phase 2). It provides:
   - the endpoint `POST /mcp/<server>`: JSON-RPC (`initialize`, `tools/list`, `tools/call`), plain JSON answers, no SSE, so it fits Odoo's synchronous workers;
   - tools defined as records (`ai_tool`), per MCP server;
   - personal keys that expire (90 days by default), are revocable and are stored hashed;
@@ -404,6 +404,19 @@ Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: 
   - tools that only run after a person has confirmed the call;
   - a log of every call.
 - **Own module `bedoo_mcp`**, on top of it: the bedoo policy and the read-only hardening below.
+
+**Port status (2026-12-17):** done in our fork `ai`, `20.0-bedoo` @ `31e9fc7`: current OCA **19.0** of `ai_tool` and `ai_oca_mcp` (not the open 20.0 PRs #138/#177, which port an older 19.0 without OAuth, scopes or limits; that first attempt is kept on `archive/*` branches).
+- 19→20: `ir.model.access` and `ir.rule` became `ir.access`; `ai_tool`'s scope enforcement was rebuilt on `ir.access._get_access_context` / `_eval_context` and `_access_domain`, and the AI never reaches more records than the person.
+- Two fixes kept on top of 19.0: a failed tool's pending writes were committed (non-flushing savepoint), and a body that isn't a JSON-RPC object got 200 instead of 400.
+- 153 module tests and the 69 `bedoo_base` tests pass. Checked end to end in the pod: keys and expiry (401), `read` scope hiding a write tool, rate limit, network allowlist, OAuth discovery, unapproved clients refused tokens.
+- Secrets (keys, OAuth tokens, codes) are stored as pbkdf2-sha512 hashes in raw SQL columns outside the ORM; keys expire after 90 days by default.
+
+**What upstream does *not* guarantee, so `bedoo_mcp` must:**
+- An AI scope's `read` ceiling is **declarative**: it hides tools that declare `need="write"`. A tool that declares nothing, calls `sudo()`, or writes while declaring `read` is not stopped, and the groups a scope keeps still carry their write rights. → the read-only cursor below is required, not optional.
+- Everything runs in one read/write request transaction; MCP keys (`mcpk_…`) never trigger Odoo's read-only `ro_` path.
+- The rate limit counts log rows: not atomic, and only `tools/call` is limited.
+- The allowlist uses `remote_addr`: behind the reverse proxy it needs `proxy_mode`, and `web.base.url` must be right (OAuth discovery URLs).
+- A key or OAuth connection of an administrator has full rights: `mcp_ro`/`mcp_rw` are the only users that may own keys.
 
 **Read-only is the default, and a hard guarantee.** Odoo 20 runs every request carrying a read-only API key (`Bearer ro_…`) in a **read-only PostgreSQL transaction**, in the HTTP router for any route, not only JSON-2 (`odoo/http/router.py`, `request.bearer_readonly`). `ai_oca_mcp` authenticates with its own keys and its route is read/write (it writes the call log), so that guarantee does not apply to it as is. `bedoo_mcp` restores it:
 - every `tools/call` made through a read-only key or OAuth connection runs in its own **read-only cursor** (`registry.cursor(readonly=True)`), so any write raises `ReadOnlySqlTransaction`, whatever the user's groups or the tool definition allow;
