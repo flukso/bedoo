@@ -69,3 +69,11 @@ class TestUiSmokeMobile(BedooUiSmokeCommon):
 
     def test_ui_smoke_mobile(self):
         self._run_smoke_tour()
+
+
+@tagged('post_install', '-at_install', 'bedoo', 'bedoo_ui')
+class TestUiAppIcons(BedooUiSmokeCommon):
+    """Clicking app icons in a row opens each app once, without error notifications."""
+
+    def test_ui_app_icons(self):
+        self.start_tour('/odoo', 'bedoo_ui_app_icons', login='admin', timeout=180)

@@ -148,7 +148,7 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/web.git
   merges:
-    - origin fddfe3aab0f74b96b20fd7dd2a52d55127b4af65
+    - origin 06f4cba620636c56558dc4b06fea52b240711212
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = fddfe3aab0f74b96b20fd7dd2a52d55127b4af65
+    - test "$$(git rev-parse HEAD)" = 06f4cba620636c56558dc4b06fea52b240711212
