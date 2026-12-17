@@ -123,11 +123,13 @@ cmd_dev() {
 }
 
 cmd_sources() {
+    load_env
     image_check
     local req="$BEDOO_ROOT/requirements/odoo.txt" sha new old=""
     mkdir -p "$BEDOO_ROOT/src"
     podman run --rm -i --userns=keep-id:uid=1000,gid=1000 \
         -e HOME=/tmp \
+        -e BEDOO_FORKS_URL="${BEDOO_FORKS_URL:-}" \
         -v "$BEDOO_ROOT/src:/opt/bedoo/src" \
         -v "$BEDOO_ROOT/repos.yaml:/opt/bedoo/repos.yaml:ro" \
         -v "$BEDOO_ROOT/setup/30-sources.sh:/opt/bedoo/setup/30-sources.sh:ro" \
@@ -197,8 +199,11 @@ cmd_test() {
     state="$(db_query "$db" "SELECT state FROM ir_module_module WHERE name = '$module'")"
     flag="-i"; [[ "$state" == "installed" ]] && flag="-u"
     # Own HTTP port: HttpCase tests start a server, and 8069 may be taken by bedoo-dev-odoo.
+    # BEDOO_TEST_HTTP_PORT lets several test runs share the pod (gevent port = http port + 3).
+    local port="${BEDOO_TEST_HTTP_PORT:-8070}"
+    [[ "$port" =~ ^[0-9]+$ ]] || die "BEDOO_TEST_HTTP_PORT must be a number"
     odoo_bin -d "$db" "$flag" "$module" --test-enable --test-tags "/$module" \
-        --stop-after-init --http-port 8070 --gevent-port 8073
+        --stop-after-init --http-port "$port" --gevent-port "$((port + 3))"
 }
 
 cmd_db() {

@@ -6,8 +6,9 @@
 ; Option names checked against odoo/tools/config.py of Odoo 20.0.
 
 [options]
-; odoo/addons (base) and <src>/addons are added by Odoo itself; listed for clarity.
-addons_path = /opt/bedoo/src/odoo/addons,/opt/bedoo/src/oca/mis-builder,/opt/bedoo/src/oca/server-ux,/opt/bedoo/src/oca/reporting-engine,/opt/bedoo/src/oca/l10n-belgium,/opt/bedoo/addons
+; Odoo's addons, then every ./oca/<repo> of repos.yaml, then bedoo's own addons
+; (computed by setup/40-config.sh).
+addons_path = ${BEDOO_CONF_ADDONS_PATH}
 data_dir = /var/lib/bedoo
 
 db_host = localhost

@@ -12,6 +12,12 @@
 #   git-aggregator does `git reset --hard <sha>`.
 # - `shell_command_after` fails the run if HEAD is not exactly the pinned sha.
 #
+# - gitaggregate runs with --expand-env: ${BEDOO_FORKS_URL} (from .env, derived
+#   from the git remote `origin`) is the owner of our forks of the OCA repos, so
+#   the owner never appears in this file. A literal dollar sign must be doubled.
+# - Repos we port live in those forks, branch 20.0-bedoo = OCA 20.0 + merged
+#   upstream PRs + our own ports (docs/conventions.md "OCA forks").
+#
 # To bump a pin: change the sha in BOTH the merge ref and the check below,
 # update docs/conventions.md, then run `bedoo sources`.
 
@@ -24,7 +30,7 @@
     - origin 56b728b20e807dd9ac6dcdec63b668fb0ecfe02b
   target: bedoo
   shell_command_after:
-    - test "$(git rev-parse HEAD)" = 56b728b20e807dd9ac6dcdec63b668fb0ecfe02b
+    - test "$$(git rev-parse HEAD)" = 56b728b20e807dd9ac6dcdec63b668fb0ecfe02b
 
 ./oca/mis-builder:
   defaults:
@@ -35,7 +41,7 @@
     - origin 70560de5b61f9dd56cf9dc5b64c041c1c117935a
   target: bedoo
   shell_command_after:
-    - test "$(git rev-parse HEAD)" = 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+    - test "$$(git rev-parse HEAD)" = 70560de5b61f9dd56cf9dc5b64c041c1c117935a
 
 ./oca/server-ux:
   defaults:
@@ -46,26 +52,81 @@
     - origin aaf46cb05ee11e278924a72cdc6dab39c6fa489b
   target: bedoo
   shell_command_after:
-    - test "$(git rev-parse HEAD)" = aaf46cb05ee11e278924a72cdc6dab39c6fa489b
+    - test "$$(git rev-parse HEAD)" = aaf46cb05ee11e278924a72cdc6dab39c6fa489b
 
 ./oca/reporting-engine:
   defaults:
     depth: 1
   remotes:
-    origin: https://github.com/OCA/reporting-engine.git
+    origin: ${BEDOO_FORKS_URL}/reporting-engine.git
   merges:
     - origin 945204c0e1efeb1d06138fd10ab61aa661284bf4
   target: bedoo
   shell_command_after:
-    - test "$(git rev-parse HEAD)" = 945204c0e1efeb1d06138fd10ab61aa661284bf4
+    - test "$$(git rev-parse HEAD)" = 945204c0e1efeb1d06138fd10ab61aa661284bf4
+
+./oca/account-reconcile:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/account-reconcile.git
+  merges:
+    - origin d8b8e4724de8396bede6b0a7f14235fdf04649a5
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = d8b8e4724de8396bede6b0a7f14235fdf04649a5
+
+./oca/bank-statement-import:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/bank-statement-import.git
+  merges:
+    - origin 728ed5a1d6d050ded868c14bfdcac6e68eef14c4
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = 728ed5a1d6d050ded868c14bfdcac6e68eef14c4
+
+./oca/account-financial-reporting:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/account-financial-reporting.git
+  merges:
+    - origin f8f25b2ad59940ac487eb89869109164e40416ff
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = f8f25b2ad59940ac487eb89869109164e40416ff
+
+./oca/account-financial-tools:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/account-financial-tools.git
+  merges:
+    - origin 99a21ac8a2f30fe590ba59d61e812dd499d1ce9d
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = 99a21ac8a2f30fe590ba59d61e812dd499d1ce9d
+
+./oca/bank-payment:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/bank-payment.git
+  merges:
+    - origin fa3ae676d18ad65be035a7a8c11b0058857d35f1
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = fa3ae676d18ad65be035a7a8c11b0058857d35f1
 
 ./oca/l10n-belgium:
   defaults:
     depth: 1
   remotes:
-    origin: https://github.com/OCA/l10n-belgium.git
+    origin: ${BEDOO_FORKS_URL}/l10n-belgium.git
   merges:
     - origin e8191ef9ac505f4a822b30c1419c644745be6af1
   target: bedoo
   shell_command_after:
-    - test "$(git rev-parse HEAD)" = e8191ef9ac505f4a822b30c1419c644745be6af1
+    - test "$$(git rev-parse HEAD)" = e8191ef9ac505f4a822b30c1419c644745be6af1

@@ -25,3 +25,7 @@ phonenumbers==9.0.45
 
 # optional Odoo dependency: mail renders markdown attachments with it (logs a warning without it)
 markdown2==2.5.6
+
+# OCA external dependencies (Phase 2 ports)
+pycoda==1.1.0  # account_statement_import_coda
+Unidecode==1.4.0  # account_banking_pain_base (SEPA)

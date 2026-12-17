@@ -158,7 +158,7 @@ Port in dependency order. Start from the existing 19.0 and 20.0 PRs where one ex
 |---|---|---|
 | 1 | `account_reconcile_model_oca`, `account_reconcile_oca` | Community has no reconciliation UI; daily bank processing needs it |
 | 2 | `account_statement_import_coda` (l10n-belgium) and `account_statement_import_online_ponto` (bank-statement-import) | Bank feed for any Ponto-connected bank: Ponto as the primary source, CODA as the always-available fallback. A 19.0 PR exists for CODA; `account_statement_import_online` is already on 20.0. |
-| 3 | `l10n_be_partner_identification` | KBO numbers (19.0 PR exists) |
+| 3 | ~~`l10n_be_partner_identification`~~ | Dropped: Odoo 20 core covers KBO numbers (`additional_identifiers`) |
 | 4 | `l10n_be_mis_reports` (finish the 20.0 PR) and `l10n_be_mis_reports_xml` | Quarterly VAT return and its Intervat XML export |
 | 5 | `l10n_be_vat_reports` | Annual client listing and intra-EU listing |
 | 6 | `account_financial_report` | GL, trial balance, aged receivables and payables |
@@ -167,6 +167,21 @@ Port in dependency order. Start from the existing 19.0 and 20.0 PRs where one ex
 | 9 | `l10n_be_intrastat_product` | Only if the company's intra-EU trade crosses the Intrastat thresholds |
 
 Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay in our own forks; upstream submission happens only on explicit request.
+
+**Upstream status on 2026-12-17, and how Phase 2 is carried out:**
+- Most items have an open 20.0 migration PR at OCA:
+  - `account_reconcile_oca` #1049
+  - `account_statement_import_online_ponto` #1094
+  - `account_financial_report` #1584
+  - `account_asset_management` #2408
+  - `account_payment_mode` #1635, `account_payment_order` #1636, `account_banking_pain_base` #1638, `account_banking_sepa_credit_transfer` #1675
+- `l10n_be_mis_reports` is already on 20.0, and `account_statement_import_{base,file,online}` are too.
+- Our own ports:
+  - `account_statement_import_coda`, from 19.0 PR #299. Its dependency `pycoda` imports as `coda`.
+  - `l10n_be_mis_reports_xml`, from 19.0 PR #294, together with `report_xml` from reporting-engine 19.0.
+  - `l10n_be_vat_reports`, from 18.0.
+- `l10n_be_partner_identification` is **dropped**: Odoo 20 core stores the KBO number itself (`res.partner.additional_identifiers`, `BE_EN`), which `bedoo_base` already uses.
+- All of this lands in forks under bedoo's owner, branch `20.0-bedoo` (see docs/conventions.md, "OCA forks"). Item 9 (Intrastat) stays conditional.
 
 **NBB annual accounts.** No OCA module generates the NBB/CBSO XBRL filing. The plan has two steps:
 - Phase 2: `l10n_be_mis_reports` provides the legal P&L and balance sheet layouts. Filing goes through the NBB web application, either by us or by the accountant.

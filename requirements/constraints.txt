@@ -52,6 +52,7 @@ psutil==5.9.8
 psycopg2==2.9.10
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
+pycoda==1.1.0
 pycparser==3.12
 pyOpenSSL==24.1.0
 pypdf==5.4.0
@@ -75,6 +76,7 @@ setuptools==84.2.1
 six==1.17.0
 soupsieve==4.1.5
 typing_extensions==4.16.0
+Unidecode==1.4.0
 urllib3==2.0.7
 vobject==0.9.6.1
 Werkzeug==3.0.1

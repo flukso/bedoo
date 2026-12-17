@@ -8,6 +8,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- Phase 2 groundwork: forks of 7 OCA repos (account-reconcile, bank-statement-import, account-financial-reporting, account-financial-tools, bank-payment, l10n-belgium, reporting-engine) under bedoo's GitHub owner.
+  - Each fork has an integration branch `20.0-bedoo`, pinned in `repos.yaml` as `${BEDOO_FORKS_URL}/<repo>.git`.
+  - `bedoo config` derives `BEDOO_FORKS_URL` from the git remote `origin`, and `gitaggregate` runs with `--expand-env`. The owner never appears in the repo.
+- `addons_path` is generated from `repos.yaml`.
+- `BEDOO_TEST_HTTP_PORT` lets several test runs share the dev pod.
+- Python pins `pycoda` 1.1.0 (CODA import) and `Unidecode` 1.4.0 (SEPA).
 - `bedoo upgrade <db>... [--dry-run] [--no-backup]`: upgrade databases after a `git pull`.
   - It refuses to run with an image older than its build inputs (image label `bedoo.inputs`), with `src/` off the `repos.yaml` pins, or when a database has a newer `bedoo_base` than the checkout.
   - It stops the server, backs up each database, and updates only the addons whose source changed (`click-odoo-update`, which also runs the module `migrations/`). It then checks that `bedoo_base` is at `VERSION`.

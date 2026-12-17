@@ -79,6 +79,18 @@ if [[ -z "$(env_get BEDOO_INSTANCE_ID)" ]]; then
     say "generated BEDOO_INSTANCE_ID"
 fi
 
+if [[ -z "$(env_get BEDOO_FORKS_URL)" ]]; then
+    # https://github.com/<owner>/bedoo(.git) or git@github.com:<owner>/bedoo(.git) -> https://github.com/<owner>
+    origin="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
+    forks="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/[^/]+$#https://github.com/\2#p' <<<"$origin")"
+    if [[ -n "$forks" ]]; then
+        env_set BEDOO_FORKS_URL "$forks"
+        say "set BEDOO_FORKS_URL from the git remote origin"
+    else
+        say "WARNING: BEDOO_FORKS_URL is empty and could not be derived from the git remote origin; set it in .env"
+    fi
+fi
+
 # --- render run/odoo.conf ------------------------------------------------------
 [[ -f "$TEMPLATE" ]] || die "missing $TEMPLATE"
 mkdir -p "$ROOT/run"
@@ -93,10 +105,10 @@ fi
 
 # Python does the parsing: .env values, ${VAR} substitution, validation and the
 # configparser merge of the company overlay.
-python3 - "$ENV_FILE" "$TEMPLATE" "$overlay" "$OUT" "$quiet" <<'PY'
+python3 - "$ENV_FILE" "$TEMPLATE" "$overlay" "$OUT" "$quiet" "$ROOT/repos.yaml" <<'PY'
 import configparser, io, os, re, sys, uuid
 
-env_file, template, overlay, out, quiet = sys.argv[1:6]
+env_file, template, overlay, out, quiet, repos = sys.argv[1:7]
 
 def die(msg):
     sys.exit(f"40-config: ERROR: {msg}")
@@ -141,6 +153,14 @@ derived = {
 }[role]
 for k, v in derived.items():
     env['BEDOO_CONF_' + k] = v
+
+# addons_path: Odoo, every ./oca/<repo> entry of repos.yaml in file order, bedoo's own addons.
+with open(repos) as f:
+    oca = re.findall(r'^\./oca/([A-Za-z0-9_.-]+):\s*$', f.read(), re.M)
+if not oca:
+    die(f"no ./oca/<repo> entries found in {repos}")
+env['BEDOO_CONF_ADDONS_PATH'] = ','.join(
+    ['/opt/bedoo/src/odoo/addons'] + [f'/opt/bedoo/src/oca/{r}' for r in oca] + ['/opt/bedoo/addons'])
 
 with open(template) as f:
     text = f.read()

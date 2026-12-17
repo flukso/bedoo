@@ -71,7 +71,7 @@ setup/
   30-sources.sh            fetch pinned Odoo/OCA sources (git-aggregator) into src/
   40-config.sh             render run/odoo.conf from template + .env + company overlay
   host-podman.sh           one-time dev-host check: rootless podman with overlay storage
-repos.yaml                 pinned source repositories (Odoo + OCA, later the project's own forks)
+repos.yaml                 pinned sources: Odoo, OCA repos and our OCA forks (${BEDOO_FORKS_URL}, derived from origin)
 requirements/              Odoo's requirements (verbatim, pinned commit) + bedoo extras + constraints.txt (full pin list)
 config/
   odoo.conf.tmpl           Odoo config template
