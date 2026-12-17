@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Not noupdate: runs on install and on every update of bedoo_base. -->
+    <function model="bedoo.maintenance" name="_disable_odoobot"/>
+</odoo>

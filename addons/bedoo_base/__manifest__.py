@@ -14,6 +14,7 @@
     ],
     "data": [
         "data/bedoo_peppol_guard.xml",
+        "data/bedoo_odoobot.xml",
         "views/res_config_settings_views.xml",
     ],
     "installable": True,

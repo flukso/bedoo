@@ -17,6 +17,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Platform | GitHub CI (lint, company-neutrality check, build, tests) and tagged releases | 📋 end of Phase 1 |
 | Accounting | Belgian localisation `l10n_be` (`be_comp` chart of accounts, taxes, fiscal positions); invoice PDF and Peppol BIS 3 UBL export | ✅ |
 | Purchasing | Outgoing purchase orders (`purchase`; no receipts until stock is added), PO to vendor bill | ✅ |
+| Platform | OdooBot (`mail_bot`) disabled: uninstalled on every install and update of `bedoo_base` | ✅ |
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |

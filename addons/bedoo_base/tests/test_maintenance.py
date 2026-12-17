@@ -11,7 +11,7 @@ VALID_VAT = 'BE0123456749'
 
 COMPANY_VALS = {
     'company': {
-        'name': 'Example BV',
+        'name': 'bedoo test company (apply_company)',
         'vat': VALID_VAT,
         'company_registry': VALID_VAT[2:],
         'street': 'Examplestraat 1',
@@ -86,7 +86,7 @@ class TestMaintenance(BedooCase):
         self.assertEqual(first['company_id'], company.id)
         self.assertEqual(first['chart_template']['action'], 'loaded')
         self.assertEqual(second['chart_template']['action'], 'kept')
-        self.assertEqual(company.name, 'Example BV')
+        self.assertEqual(company.name, COMPANY_VALS['company']['name'])
         self.assertEqual(company.vat, VALID_VAT)
         self.assertEqual(company.country_id.code, 'BE')
         self.assertEqual(company.currency_id.name, 'EUR')
@@ -110,6 +110,14 @@ class TestMaintenance(BedooCase):
 
     def test_apply_company_invalid_vat(self):
         company = self.env['res.company'].create({'name': 'Placeholder company'})
-        vals = {'company': {'name': 'Example BV', 'country_code': 'BE', 'vat': 'BE0123456789'}}
+        vals = {'company': {'name': 'bedoo test company (invalid vat)', 'country_code': 'BE', 'vat': 'BE0123456789'}}
         with self.assertRaisesRegex(UserError, 'invalid VAT'):
             self.env['bedoo.maintenance'].with_company(company).apply_company(vals)
+
+
+@tagged('post_install', '-at_install', 'bedoo')
+class TestOdooBot(BedooCase):
+
+    def test_odoobot_not_installed(self):
+        module = self.env['ir.module.module'].search([('name', '=', 'mail_bot')])
+        self.assertNotIn(module.state, ('installed', 'to upgrade'), "OdooBot (mail_bot) must stay uninstalled")

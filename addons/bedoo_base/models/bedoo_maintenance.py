@@ -32,6 +32,29 @@ class BedooMaintenance(models.AbstractModel):
     # -------------------------------------------------------------------------
 
     @api.model
+    def _disable_odoobot(self):
+        """Uninstall OdooBot (``mail_bot``) and keep it out.
+
+        ``mail_bot`` auto-installs together with ``mail``. Odoo only auto-installs a
+        module when one of its dependencies is being installed in the same run, so
+        once ``mail`` is installed, a removed ``mail_bot`` stays removed. Marking it
+        'to remove' here (install and every update of bedoo_base, see
+        data/bedoo_odoobot.xml) lets the module loader uninstall it at the end of the
+        same run (odoo/modules/loading.py, "Uninstall modules to remove").
+        """
+        self._bedoo_check_access()
+        module = self.env['ir.module.module'].sudo().search([('name', '=', 'mail_bot')])
+        if module.state in ('installed', 'to upgrade'):
+            module.button_uninstall()
+            _logger.info("bedoo: OdooBot (mail_bot) marked for removal")
+            return 'to remove'
+        if module.state == 'to install':
+            # Installed in the same batch and not loaded yet; leave it to the next update.
+            _logger.warning("bedoo: OdooBot (mail_bot) is being installed in this run; "
+                            "it is removed by the next update of bedoo_base")
+        return module.state
+
+    @api.model
     def _enforce_peppol_mode(self):
         """Force ``account_peppol.edi.mode`` to the server's non-prod mode, unless this is the
         production server. Runs on install and on every update (data/bedoo_peppol_guard.xml).
