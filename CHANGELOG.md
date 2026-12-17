@@ -64,6 +64,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - With `--demo`, demo data is loaded only after the chart (`odoo.modules.loading.force_demo`), because `account`'s demo XML otherwise installs the generic chart first.
 
 ### Changed
+- GitHub Actions bumped by Dependabot: `actions/checkout` v7, `actions/setup-python` v7, `actions/cache` v6, `actions/upload-artifact` v7.
 - The dev pod maps the host user to the image's `odoo` user (`--userns=keep-id:uid=1000,gid=1000`), so hosts and CI runners whose uid is not 1000 work.
 - `bedoo_base` Python code is formatted with ruff-format, with no functional change.
 - The `bedoo_base` tests use unique company names, so they also pass on a database where a company has already been applied.
