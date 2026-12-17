@@ -177,7 +177,7 @@ jobs:
           podman logs bedoo-dev-db > ci-logs/bedoo-dev-db.log 2>&1 || true
       - name: Upload logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-test-logs
           path: ci-logs/
