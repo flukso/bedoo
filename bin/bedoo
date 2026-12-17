@@ -117,7 +117,7 @@ cmd_sources() {
     image_check
     local req="$BEDOO_ROOT/requirements/odoo.txt" sha new old=""
     mkdir -p "$BEDOO_ROOT/src"
-    podman run --rm -i --userns=keep-id \
+    podman run --rm -i --userns=keep-id:uid=1000,gid=1000 \
         -e HOME=/tmp \
         -v "$BEDOO_ROOT/src:/opt/bedoo/src" \
         -v "$BEDOO_ROOT/repos.yaml:/opt/bedoo/repos.yaml:ro" \
@@ -125,6 +125,7 @@ cmd_sources() {
         "$BEDOO_IMAGE_DEV" bash /opt/bedoo/setup/30-sources.sh "$@"
 
     sha="$(git -C "$BEDOO_ROOT/src/odoo" rev-parse HEAD)"
+    # shellcheck disable=SC2016 # literal backticks in the header comment
     new="$(printf '# Verbatim copy of odoo/odoo requirements.txt @ %s (refreshed by `bedoo sources`)\n' "$sha"; cat "$BEDOO_ROOT/src/odoo/requirements.txt")"
     [[ -f "$req" ]] && old="$(cat "$req")"
     if [[ "$new" != "$old" ]]; then
@@ -197,8 +198,39 @@ cmd_db() {
             else
                 password="$(openssl rand -base64 18)"
             fi
-            odoo_bin db init "$db" "${demo[@]}" --country "$country" --language "$lang" --password "$password"
+            # Demo data is loaded only AFTER the localized chart: account's demo XML
+            # otherwise loads Odoo's generic chart for the main company first.
+            odoo_bin db init "$db" --country "$country" --language "$lang" --password "$password"
             odoo_bin -d "$db" -i bedoo_base --stop-after-init
+            # Load the localized chart explicitly. Odoo defers its automatic chart
+            # loading to a hook on the registry object, and that is lost when the same
+            # run rebuilds the registry (bedoo_base uninstalls OdooBot at the end of it).
+            local chart
+            chart="$(
+                odoo_shell_stdin "$db" <<'PY' | sed -n 's/^BEDOO_CHART=//p'
+company = env.company
+Chart = env['account.chart.template']
+if not company.chart_template:
+    Chart.try_loading(Chart._guess_chart_template(company.country_id), company)
+    env.cr.commit()
+print('BEDOO_CHART=%s' % (company.chart_template or ''))
+PY
+            )"
+            [[ -n "$chart" ]] || die "no chart of accounts loaded on $db"
+            if [[ "$country" != "US" && "$chart" == "generic_coa" ]]; then
+                die "$db got Odoo's generic chart instead of the $country localization"
+            fi
+            info "chart of accounts: $chart"
+            if [[ ${#demo[@]} -gt 0 ]]; then
+                # Odoo's "load demo data" for an existing database: demo data of every
+                # installed module, including the chart's demo entries (_install_demo).
+                odoo_shell_stdin "$db" <<'PY'
+from odoo.modules.loading import force_demo
+force_demo(env)
+env.cr.commit()
+PY
+                info "demo data loaded"
+            fi
             if [[ "$BEDOO_ROLE" == "dev" ]]; then
                 info "database $db ready (login admin / admin, dev only)"
             else

@@ -95,7 +95,7 @@ bin/bedoo config                 # creates .env (secrets, instance id) and run/o
 bin/bedoo dev build              # build localhost/bedoo:dev
 bin/bedoo sources                # fetch pinned Odoo + OCA sources into src/
 bin/bedoo dev up                 # start PostgreSQL + Odoo → http://127.0.0.1:8069
-bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart)
+bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart, demo data loaded after it)
 bin/bedoo db init bedoo_test
 bin/bedoo test bedoo_base bedoo_test
 ```
