@@ -115,6 +115,8 @@ jobs:
             echo "::error::ERROR/CRITICAL lines in the test log"
             exit 1
           fi
+      - name: "CLI: bedoo upgrade guards, migrations and the constraints check"
+        run: tests/cli/test_upgrade.sh 2>&1 | tee ci-logs/cli-upgrade.log
       - name: "Smoke: Peppol prod host is blocked in the pod"
         run: |
           addr="$(podman exec bedoo-dev-odoo getent hosts "$BEDOO_PEPPOL_PROD_HOST" | awk '{ print $1; exit }')"

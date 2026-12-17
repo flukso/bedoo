@@ -16,7 +16,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - Supplier payments: payment orders with SEPA credit transfer (pain.001).
   - Belgian VAT: the VAT return (`mis_builder`, `l10n_be_mis_reports`) with Intervat XML (`l10n_be_mis_reports_xml`, our port), and the client and intra-EU listings (`l10n_be_vat_reports`, our port).
 - Accounting administrators get "Show Full Accounting Features", which the OCA menus require on Community.
-- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 405 tests.
+- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 443 tests.
+- Regression tests for the checks done by hand, in `bedoo_base` (tagged `bedoo`, each on its own Belgian company with the `be_comp` chart):
+  - invoicing: the database chart, BE VAT grids, the invoice PDF, Peppol BIS 3 UBL export, purchase order to vendor bill;
+  - bank: auto and manual reconciliation, CODA import and re-import refusal, Ponto setup and pull against a stubbed API (no network), deduplication;
+  - payments: SEPA credit transfer in pain.001.001.03 and .09, validated against the XSDs, bill paid;
+  - reports and assets: trial balance and aged balance figures, every report in HTML, PDF and xlsx, menu and access rights, depreciation, reversal and sale value;
+  - Belgian VAT: exact VAT return grids, the Intervat VAT XML (normal, refund request, nil quarter), the client and intra-EU listings.
+- The official Intervat XSDs (v0_9 VAT return, client listing and intra-EU listing, with their common types), vendored verbatim with their sources and sha256 in `tests/data/intervat/SOURCES.md`. Every generated Intervat file is validated against them.
+- `tests/cli/test_upgrade.sh`, run in CI: a release bump with a migration script, the no-op second run, the downgrade, stale-image and off-pin refusals, and the unpinned-package check of `setup/10-python.sh`.
 - Phase 2 groundwork: forks of 7 OCA repos (account-reconcile, bank-statement-import, account-financial-reporting, account-financial-tools, bank-payment, l10n-belgium, reporting-engine) under bedoo's GitHub owner.
   - Each fork has an integration branch `20.0-bedoo`, pinned in `repos.yaml` as `${BEDOO_FORKS_URL}/<repo>.git`.
   - `bedoo config` derives `BEDOO_FORKS_URL` from the git remote `origin`, and `gitaggregate` runs with `--expand-env`. The owner never appears in the repo.

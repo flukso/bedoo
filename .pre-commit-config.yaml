@@ -9,9 +9,10 @@ repos:
       - id: check-xml
       - id: check-yaml
       - id: end-of-file-fixer
-        exclude: &verbatim ^requirements/odoo\.txt$
+        exclude: &verbatim ^(requirements/odoo\.txt|addons/bedoo_base/tests/data/intervat/.*)$
       - id: trailing-whitespace
-        # requirements/odoo.txt is a verbatim upstream copy, refreshed by `bedoo sources`.
+        # Verbatim upstream copies: requirements/odoo.txt (refreshed by `bedoo sources`) and the
+        # official Intervat XSDs (their sha256 is checked by test_intervat_schemas).
         exclude: *verbatim
       - id: check-merge-conflict
       - id: check-executables-have-shebangs
@@ -27,5 +28,5 @@ repos:
     rev: v0.12.0.1
     hooks:
       - id: shellcheck
-        files: ^(bin/bedoo|container/pod-dev\.sh|setup/.*\.sh|tools/.*\.sh|\.githooks/pre-commit)$
+        files: ^(bin/bedoo|container/pod-dev\.sh|setup/.*\.sh|tools/.*\.sh|tests/cli/.*\.sh|\.githooks/pre-commit)$
         types: [file]

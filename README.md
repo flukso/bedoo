@@ -24,7 +24,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |
-| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing. 405 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 443 tests in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 🚧 modules installed (Ponto, CODA with in-source dedup); cross-source dedup 📋 Phase 3 |
 | Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 🚧 payment orders + SEPA pain.001 ✅; Ponto initiation 📋 Phase 3 |
 | AI | External MCP server on the JSON-2 API: read-only by default, write access switchable with an expiry | 📋 Phase 4 |
@@ -78,6 +78,9 @@ config/
   company/                 git-ignored, except example.conf / example.yaml (placeholders)
 addons/
   bedoo_base/              meta-module, guards, maintenance helpers, migrations/
+    tests/test_flow_*.py   end-to-end regression tests: invoicing + Peppol UBL, bank, SEPA, reports + assets, BE VAT
+    tests/data/intervat/   official Intervat XSDs (verbatim, sha256 in SOURCES.md)
+tests/cli/test_upgrade.sh  CLI regression test: upgrade guards and migrations, constraints check (needs the dev pod)
 docs/conventions.md        names, paths, pins and interfaces shared by all components
 tools/check-denylist.sh    company-neutrality check (local git-ignored .bedoo-denylist)
 .githooks/pre-commit       runs the denylist check on staged changes
@@ -110,6 +113,7 @@ bin/bedoo dev up                 # start PostgreSQL + Odoo → http://127.0.0.1:
 bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart, demo data loaded after it)
 bin/bedoo db init bedoo_test
 bin/bedoo test all bedoo_test         # bedoo_base + the OCA stack (config/test-modules.txt)
+tests/cli/test_upgrade.sh            # bedoo upgrade / lock regression checks on a scratch database
 ```
 
 Lint locally with `pre-commit run --all-files`. CI needs the repository secret `BEDOO_DENYLIST` (one term per line). Without it, the neutrality check only warns on pull requests and fails on `main` and on release tags.

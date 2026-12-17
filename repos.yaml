@@ -126,7 +126,7 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/l10n-belgium.git
   merges:
-    - origin 155c3df9fd4e42e7da77b0f4d6a2e51e3e036d22
+    - origin 7b3225af9122cf7660f4f21caa0278a20b6490cd
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 155c3df9fd4e42e7da77b0f4d6a2e51e3e036d22
+    - test "$$(git rev-parse HEAD)" = 7b3225af9122cf7660f4f21caa0278a20b6490cd

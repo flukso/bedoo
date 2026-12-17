@@ -184,21 +184,23 @@ Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay
 - All of this lands in forks under bedoo's owner, branch `20.0-bedoo` (see docs/conventions.md, "OCA forks"). Item 9 (Intrastat) stays conditional.
 
 **Phase 2 status, 2026-12-17: done, with items 1 to 8 in `bedoo_base` 20.0.0.2.0.**
-- 405 tests pass together on a fresh BE database (`bedoo test all`, also in CI). Each agent also ran functional checks:
+- 443 tests pass together on a fresh BE database (`bedoo test all`, also in CI). The functional checks below are now regression tests in `bedoo_base/tests/test_flow_*.py`:
   - CODA imported twice creates no duplicates.
   - SEPA pain.001.001.03 validates against its schema.
   - Trial balance and aged balance render as HTML, PDF and xlsx.
   - An asset depreciates and posts.
-  - VAT grids come out right, and the Intervat VAT XML and the client and intra-EU listings are produced.
+  - VAT grids come out right, and the Intervat VAT XML and the client and intra-EU listings validate against the official Intervat XSDs.
 - Our own fixes on top of upstream:
   - `l10n_be_mis_reports`: every VAT grid was 0, because it used signed tax tags that no longer exist. Probably also broken upstream on 18.0 and 19.0; not reported upstream.
   - `account_reconcile_oca`: 4 fixes.
   - `account_asset_management`: 3 fixes.
   - SEPA: a field-visibility fix.
   - `mis_builder`: a test made independent of user groups.
+  - `l10n_be_mis_reports_xml`: grid 00 lost its `GridNumber`, and a nil quarter gave an empty `Data`. Both made the file invalid against the Intervat XSD.
 - Open follow-ups:
   - *Accountant review* of the VAT return, the listings and the chart before relying on them.
-  - The Intervat and listing XML are **not schema-validated**: the module's XSDs import two Intervat files it doesn't ship. Get them from the FPS Finance site and add a test.
+  - Intervat VAT XML: grid 91 (the December advance) is not in the v0_9 schema's grid list, so a return with grid 91 filled will not validate. Ask the accountant whether to drop the wizard field. A grid that nets negative in a quarter also gives an invalid file (the schema only allows positive amounts); the export doesn't guard against it.
+  - `account_asset_management`: read-only accountants can't open the Financial Assets report (the group can't read assets, profiles and lines). Billing users and administrators can.
   - Belgian structured communication (`+++…+++`) goes into SEPA `Ustrd`, not `Strd/CdtrRefInf`. Planned as a small module in Phase 3.
   - `account_asset_management`:
     - A credit note on an asset bill creates a negative asset.
