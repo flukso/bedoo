@@ -1,6 +1,8 @@
 # Modules whose tests `bedoo test all` and CI run together, on a fresh `bedoo db init` DB.
 # bedoo's own modules first, then every OCA module bedoo_base depends on (plus the
 # base modules of those stacks). One module per line; '#' starts a comment.
+# A line '-/<module>:<Class>.<method>' excludes one upstream test whose assumption bedoo
+# deliberately changes (say why next to it); `bedoo test` adds it to every run.
 bedoo_base
 bedoo_sepa_be_structured
 bedoo_bank_dedup
@@ -23,3 +25,9 @@ l10n_be_mis_reports
 l10n_be_mis_reports_xml
 l10n_be_vat_reports
 report_xml
+web_responsive
+web_environment_ribbon
+
+# bedoo_base drives the ribbon from the server's [bedoo] role and ignores the module's
+# ribbon.* parameters, which is exactly what this test checks (bedoo_base covers the ribbon).
+-/web_environment_ribbon:TestEnvironmentRibbonData.test_environment_ribbon

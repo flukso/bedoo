@@ -20,6 +20,10 @@ PHASE3_MODULES = (
     'bedoo_ponto_payment',
     'bedoo_invoice_xml_import',
 )
+PHASE3C_MODULES = (
+    'web_responsive',
+    'web_environment_ribbon',
+)
 
 
 @tagged('post_install', '-at_install', 'bedoo')
@@ -35,6 +39,13 @@ class TestInstalledApps(TransactionCase):
         modules = self.env['ir.module.module'].search([('name', 'in', PHASE3_MODULES)])
         states = {m.name: m.state for m in modules}
         for name in PHASE3_MODULES:
+            self.assertEqual(states.get(name), 'installed', name)
+
+    def test_phase3c_modules_installed(self):
+        """The backend UI modules (OCA/web) come with bedoo_base (and with `bedoo upgrade`)."""
+        modules = self.env['ir.module.module'].search([('name', 'in', PHASE3C_MODULES)])
+        states = {m.name: m.state for m in modules}
+        for name in PHASE3C_MODULES:
             self.assertEqual(states.get(name), 'installed', name)
 
     def test_accounting_admin_has_full_features(self):

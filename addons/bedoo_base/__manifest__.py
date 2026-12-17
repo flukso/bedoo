@@ -1,7 +1,7 @@
 {
     "name": "bedoo base",
     "summary": "bedoo meta-module: installed apps and server-level guards",
-    "version": "20.0.0.3.0",
+    "version": "20.0.0.4.0",
     "category": "Hidden",
     "license": "LGPL-3",
     "author": "bedoo",
@@ -25,6 +25,9 @@
         "bedoo_bank_dedup",
         "bedoo_ponto_payment",
         "bedoo_invoice_xml_import",
+        # Phase 3c: backend UI (OCA/web, our fork)
+        "web_responsive",
+        "web_environment_ribbon",
     ],
     "data": [
         "data/bedoo_peppol_guard.xml",
@@ -33,6 +36,11 @@
         "data/bedoo_invoice_bank.xml",
         "views/res_config_settings_views.xml",
     ],
+    "assets": {
+        "web.assets_tests": [
+            "bedoo_base/static/tests/tours/**/*",
+        ],
+    },
     "installable": True,
     "application": False,
 }

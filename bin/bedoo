@@ -192,11 +192,19 @@ cmd_psql() {
 
 cmd_test() {
     load_env
-    local modules="${1:-}" db="${2:-bedoo_test}" m state install=() update=() tags=()
+    local modules="${1:-}" db="${2:-bedoo_test}" m state install=() update=() tags=() excludes=()
+    local list="$BEDOO_ROOT/config/test-modules.txt"
     [[ -n "$modules" ]] || die "usage: bedoo test <module>[,<module>...]|all [db]"
     if [[ "$modules" == "all" ]]; then
-        modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$BEDOO_ROOT/config/test-modules.txt" | tr -d ' \t' | paste -sd,)"
+        modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' -e '/^[[:space:]]*-/d' "$list" | tr -d ' \t' | paste -sd,)"
     fi
+    # Lines starting with '-' in test-modules.txt exclude single upstream tests whose
+    # assumption bedoo deliberately changes (with the reason in a comment there).
+    # They apply to every run, `all` or not.
+    mapfile -t excludes < <(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$list" | grep '^-' || true)
+    for m in "${excludes[@]}"; do
+        [[ "$m" =~ ^-/[a-z0-9_]+(:[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)?)?$ ]] || die "invalid test exclusion in $list: '$m'"
+    done
     valid_db_name "$db"
     db_exists "$db" || die "database $db does not exist; create it with 'bedoo db init $db'"
     IFS=, read -r -a mods <<<"$modules"
@@ -206,6 +214,7 @@ cmd_test() {
         if [[ "$state" == "installed" ]]; then update+=("$m"); else install+=("$m"); fi
         tags+=("/$m")
     done
+    tags+=("${excludes[@]}")
     local flags=()
     (( ${#install[@]} )) && flags+=(-i "$(IFS=,; echo "${install[*]}")")
     (( ${#update[@]} )) && flags+=(-u "$(IFS=,; echo "${update[*]}")")

@@ -24,9 +24,11 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Bulk import of Peppol BIS 3 XML files or zips (`bedoo_invoice_xml_import`): sales keep their original number in "Sales – imported", purchases become draft bills, import report; hard per-company deduplication on every UBL path (upload, e-mail, Peppol reception) | ✅ Phase 3b (folder polling optional) |
-| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 500 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 511 tests in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback; cross-source deduplication with a review queue and CODA balance control (`bedoo_bank_dedup`) | ✅ Phase 3 (to tune with real bank data) |
 | Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
+| UI | OCA `web_responsive` (our fork of OCA/web): full-screen app menu with menu search, sticky list headers and footers, mobile layout, per-user menu settings | ✅ Phase 3c (Chromium tests and manual check pending) |
+| UI | Environment ribbon from the server's `[bedoo] role`: green "DEV (db)", orange "TEST (db)", none on prod; follows the server, not the database, so a restored copy is marked at once | ✅ Phase 3c |
 | AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
@@ -55,6 +57,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 - **`bedoo_base`** is the meta-module. Its `depends` list defines what is installed, and its version is the bedoo release. It also contains:
   - the **Peppol prod guard**: every instance runs in `test` unless it is configured as `role = prod` and `peppol_mode = prod`.
   - the **Peppol identity binding**: Peppol calls are refused when `database.uuid` or the server's `instance_id` no longer match, which is what happens on a restored clone.
+  - the **environment ribbon** override: `dev`/`test` ribbon with the database name, none on `prod`, from the server's role at every page load.
   - the `bedoo.maintenance` helpers for restore purges and company setup.
 - **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials purged. An older dump is first upgraded to the checkout's version; if any step fails, the restored database is dropped.
 
@@ -75,11 +78,14 @@ repos.yaml                 pinned sources: Odoo, OCA repos and our OCA forks (${
 requirements/              Odoo's requirements (verbatim, pinned commit) + bedoo extras + constraints.txt (full pin list)
 config/
   odoo.conf.tmpl           Odoo config template
+  test-modules.txt         modules `bedoo test all` and CI run, plus single upstream test exclusions
   company/                 git-ignored, except example.conf / example.yaml (placeholders)
 addons/
   bedoo_base/              meta-module, guards, maintenance helpers, migrations/
     tests/test_flow_*.py   end-to-end regression tests: invoicing + Peppol UBL, bank, SEPA, reports + assets, BE VAT
     tests/data/intervat/   official Intervat XSDs (verbatim, sha256 in SOURCES.md)
+    tests/test_ui_smoke.py backend smoke tour, desktop and phone size (needs Chromium; skipped without it)
+    static/tests/tours/    the tour: app menu, invoice list/form, purchase order, environment ribbon
   bedoo_sepa_be_structured/ Belgian structured communication in SEPA credit transfers
   bedoo_bank_dedup/        Ponto/CODA cross-source deduplication, review queue, CODA balance control
   bedoo_ponto_payment/     payment orders as Ponto bulk payments, with the pain.001 fallback

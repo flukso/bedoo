@@ -141,3 +141,14 @@
   target: bedoo
   shell_command_after:
     - test "$$(git rev-parse HEAD)" = 31e9fc70c18d97239dc7903826d7414fceea4d78
+
+./oca/web:
+  defaults:
+    depth: 1
+  remotes:
+    origin: ${BEDOO_FORKS_URL}/web.git
+  merges:
+    - origin fddfe3aab0f74b96b20fd7dd2a52d55127b4af65
+  target: bedoo
+  shell_command_after:
+    - test "$$(git rev-parse HEAD)" = fddfe3aab0f74b96b20fd7dd2a52d55127b4af65
