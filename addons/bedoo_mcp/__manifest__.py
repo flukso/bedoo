@@ -1,0 +1,26 @@
+{
+    'name': 'bedoo MCP',
+    'summary': 'MCP inside Odoo, read-only by default: a read-only database transaction for every read-only call',
+    'version': '20.0.1.0.0',
+    'category': 'Hidden',
+    'license': 'LGPL-3',
+    'author': 'bedoo',
+    'depends': [
+        'ai_oca_mcp',
+        'ai_tool',
+        'ai_tool_read',
+        'account',
+        'purchase',
+        'bedoo_base',
+    ],
+    'data': [
+        'security/ir.access.csv',
+        'data/res_users.xml',
+        'data/ai_scope.xml',
+        'data/ai_tool.xml',
+        'data/mcp_server.xml',
+        'views/mcp_views.xml',
+    ],
+    'installable': True,
+    'application': False,
+}

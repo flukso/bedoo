@@ -8,6 +8,8 @@ bedoo_sepa_be_structured
 bedoo_bank_dedup
 bedoo_ponto_payment
 bedoo_invoice_xml_import
+# Phase 4, not yet part of bedoo_base: installed for the tests only
+bedoo_mcp
 account_statement_base
 account_reconcile_oca
 account_statement_import_file
@@ -27,7 +29,25 @@ l10n_be_vat_reports
 report_xml
 web_responsive
 web_environment_ribbon
+ai_tool
+ai_tool_read
+ai_oca_mcp
 
 # bedoo_base drives the ribbon from the server's [bedoo] role and ignores the module's
 # ribbon.* parameters, which is exactly what this test checks (bedoo_base covers the ribbon).
 -/web_environment_ribbon:TestEnvironmentRibbonData.test_environment_ribbon
+
+# bedoo_mcp lets only mcp_ro and mcp_rw own MCP keys and OAuth connections. These upstream
+# tests create keys for the administrator or other users, so they stop at that constraint by
+# design. They passed on our fork without bedoo_mcp when it was ported (PLAN, Phase 4);
+# bedoo_mcp's tests cover the combined behaviour through the real /mcp route.
+-/ai_oca_mcp:TestMcpOauth
+-/ai_oca_mcp:TestMcpScope
+-/ai_oca_mcp:TestMcpKeys
+-/ai_oca_mcp:TestMcpLimits
+-/ai_oca_mcp:TestMcpApproval
+-/ai_oca_mcp:TestMcpHardening
+-/ai_oca_mcp:TestMcpToolSchemas
+-/ai_oca_mcp:TestMcp.test_execute_tool_non_admin_user
+-/ai_oca_mcp:TestMcp.test_internal_user_access
+-/ai_oca_mcp:TestMcp.test_list_tools_non_admin_user

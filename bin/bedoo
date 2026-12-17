@@ -51,6 +51,15 @@ Company and Peppol
   peppol status <db>            print mode, binding and match state
   peppol purge-identity <db>    delete the Peppol connection, keys and binding of <db>
 
+MCP (bedoo_mcp)
+  mcp status <db>               MCP servers, keys and OAuth connections (scope, expiry), mcp_rw state
+  mcp enable-write <db> [--days N] [--models m1,m2]
+                                unarchive mcp_rw, open the models to the write tools (approval
+                                required), issue an rw key expiring in N days (default 7, max 30)
+                                and print it once
+  mcp disable-write <db>        archive mcp_rw, expire its keys and end its connections at once,
+                                take the write tools off and clear the models
+
 Repository
   hooks install                 use .githooks/ (denylist pre-commit check)
   help
@@ -600,6 +609,65 @@ PY
     esac
 }
 
+cmd_mcp() {
+    local sub="${1:-}" usage="usage: bedoo mcp status|enable-write|disable-write <db> [--days N] [--models m1,m2]"
+    local db="${2:-}" days="" models="" answer
+    [[ -n "$sub" && -n "$db" ]] || die "$usage"
+    valid_db_name "$db"
+    shift 2
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --days) days="${2:-}"; shift 2 || die "$usage" ;;
+            --models) models="${2:-}"; shift 2 || die "$usage" ;;
+            *) die "$usage" ;;
+        esac
+    done
+    [[ "$sub" == "enable-write" || ( -z "$days" && -z "$models" ) ]] || die "$usage"
+    [[ -z "$days" || "$days" =~ ^[0-9]{1,3}$ ]] || die "--days must be a number of days"
+    [[ -z "$models" || "$models" =~ ^[a-z0-9_.]+(,[a-z0-9_.]+)*$ ]] || die "--models must be model names separated by commas"
+    load_env
+    case "$sub" in
+        status)
+            odoo_shell_stdin "$db" <<'PY'
+import json
+print(json.dumps(env['bedoo.maintenance'].mcp_status(), indent=2, default=str))
+PY
+            ;;
+        enable-write)
+            if [[ "$BEDOO_ROLE" == "prod" ]]; then
+                read -r -p "This lets an AI client change data in '$db' on a PROD server. Type the database name to confirm: " answer
+                [[ "$answer" == "$db" ]] || die "aborted"
+            fi
+            # Validated above, passed as Python literals (stdin carries the code).
+            local py_days="None" py_models="None"
+            [[ -n "$days" ]] && py_days="$((10#$days))"
+            [[ -n "$models" ]] && py_models="'$models'"
+            {
+                printf 'DAYS = %s\nMODELS = %s\n' "$py_days" "$py_models"
+                cat <<'PY'
+import json
+kwargs = {k: v for k, v in (('days', DAYS), ('models', MODELS)) if v is not None}
+result = env['bedoo.maintenance'].mcp_enable_write(**kwargs)
+env.cr.commit()
+secret = result.pop('key')
+print(json.dumps(result, indent=2, default=str))
+print("MCP rw key (shown once, not stored; give it to the client as 'Authorization: Bearer <key>'):")
+print(secret)
+PY
+            } | odoo_shell_stdin "$db"
+            ;;
+        disable-write)
+            odoo_shell_stdin "$db" <<'PY'
+import json
+result = env['bedoo.maintenance'].mcp_disable_write()
+env.cr.commit()
+print(json.dumps(result, indent=2, default=str))
+PY
+            ;;
+        *) die "$usage" ;;
+    esac
+}
+
 cmd_hooks() {
     [[ "${1:-}" == "install" ]] || die "usage: bedoo hooks install"
     git -C "$BEDOO_ROOT" config core.hooksPath .githooks
@@ -625,6 +693,7 @@ main() {
         restore) cmd_restore "$@" ;;
         company) cmd_company "$@" ;;
         peppol)  cmd_peppol "$@" ;;
+        mcp)     cmd_mcp "$@" ;;
         hooks)   cmd_hooks "$@" ;;
         *) usage >&2; die "unknown command: $cmd" ;;
     esac

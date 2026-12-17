@@ -137,10 +137,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/ai.git
   merges:
-    - origin 31e9fc70c18d97239dc7903826d7414fceea4d78
+    - origin 1cb62160edef6cb37d650e7c9e3d5d213fcda736
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 31e9fc70c18d97239dc7903826d7414fceea4d78
+    - test "$$(git rev-parse HEAD)" = 1cb62160edef6cb37d650e7c9e3d5d213fcda736
 
 ./oca/web:
   defaults:

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- No key is created: `bin/bedoo mcp` and the MCP menus issue them, owned by mcp_ro or mcp_rw. -->
+    <data noupdate="1">
+        <record id="mcp_server_read_only" model="mcp.server">
+            <field name="name">bedoo (read-only)</field>
+            <field name="description">Read-only access to the books: list models, describe fields, search and read records.</field>
+            <field name="tool_ids" eval="[Command.set([ref('ai_tool.current_date'), ref('ai_tool_read.list_models_tool'), ref('ai_tool_read.get_fields_tool'), ref('ai_tool_read.search_read_tool')])]"/>
+            <field name="scope_id" ref="ai_scope_read_only"/>
+            <field name="allow_oauth" eval="False"/>
+        </record>
+
+        <!-- Archived until `bin/bedoo mcp enable-write`, which adds the write tools (with approval). -->
+        <record id="mcp_server_write" model="mcp.server">
+            <field name="name">bedoo (read/write)</field>
+            <field name="description">Read and, through an rw key, write the models open to writing. Every write waits for the person's approval.</field>
+            <field name="tool_ids" eval="[Command.set([ref('ai_tool.current_date'), ref('ai_tool_read.list_models_tool'), ref('ai_tool_read.get_fields_tool'), ref('ai_tool_read.search_read_tool')])]"/>
+            <field name="scope_id" ref="ai_scope_write"/>
+            <field name="allow_oauth" eval="False"/>
+            <field name="active" eval="False"/>
+        </record>
+    </data>
+</odoo>

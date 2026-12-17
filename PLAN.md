@@ -413,6 +413,8 @@ Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: 
 - 153 module tests and the 69 `bedoo_base` tests pass. Checked end to end in the pod: keys and expiry (401), `read` scope hiding a write tool, rate limit, network allowlist, OAuth discovery, unapproved clients refused tokens.
 - Secrets (keys, OAuth tokens, codes) are stored as pbkdf2-sha512 hashes in raw SQL columns outside the ORM; keys expire after 90 days by default.
 
+**Build status (2026-12-17):** `bedoo_mcp` 20.0.1.0.0 is built and tested, not yet a dependency of `bedoo_base`. Our fork `ai` `20.0-bedoo` @ `1cb6216` adds `ai_tool_read` (OCA 18.0 + #174, `20.0-mig-ai_tool_read`) as the read tools. Done: the read-only transaction for every read-only key and OAuth connection, `mcp_ro`/`mcp_rw` as the only owners, `ro`/`rw` scopes with the `rw` expiry, minimal write tools (`create_record`, `update_record`) on an allowlist with approval, `bedoo mcp status|enable-write|disable-write`, and the clone purge. Checked end to end in the pod. Open: the decision to install it through `bedoo_base`, write tools for actions (e.g. confirming a purchase order), and the production proxy and allowlist (Phase 5).
+
 **What upstream does *not* guarantee, so `bedoo_mcp` must:**
 - An AI scope's `read` ceiling is **declarative**: it hides tools that declare `need="write"`. A tool that declares nothing, calls `sudo()`, or writes while declaring `read` is not stopped, and the groups a scope keeps still carry their write rights. → the read-only cursor below is required, not optional.
 - Everything runs in one read/write request transaction; MCP keys (`mcpk_…`) never trigger Odoo's read-only `ro_` path.
@@ -434,9 +436,9 @@ Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: 
 | Tools | read tools only (search, read, read_group, reports) | write tools (create, write, action methods such as confirming a PO) on a per-model allowlist, and **approval required** by default |
 
 Switching write access with `bin/bedoo mcp …` (a thin wrapper around `bedoo.maintenance` methods, like `company apply`; no restart needed):
-- `bedoo mcp status [db]` shows the MCP servers, their keys and connections with scope and expiry, and whether `mcp_rw` is active.
-- `bedoo mcp enable-write [db] [--days N] [--models account.move,purchase.order]` unarchives `mcp_rw`, sets the write-tool allowlist and issues an `rw` key with an expiry.
-- `bedoo mcp disable-write [db]` archives `mcp_rw`, revokes its keys and OAuth tokens **immediately**, and disables the write tools.
+- `bedoo mcp status <db>` shows the MCP servers, their keys and connections with scope and expiry, and whether `mcp_rw` is active.
+- `bedoo mcp enable-write <db> [--days N] [--models account.move,purchase.order]` unarchives `mcp_rw`, sets the write-tool allowlist and issues an `rw` key with an expiry.
+- `bedoo mcp disable-write <db>` archives `mcp_rw`, revokes its keys and OAuth tokens **immediately**, and disables the write tools.
 
 Guard-rails:
 - Every write is attributed to `mcp_rw` in the chatter and tracking, so it stays auditable; the call log adds the key or connection used.

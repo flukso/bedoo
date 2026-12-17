@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!-- Added to every read-only key and connection (mcp.server.access._bound), whatever its server. -->
+        <record id="ai_scope_read_only" model="ai.scope">
+            <field name="name">bedoo: read only</field>
+            <field name="mode">all</field>
+            <field name="max_access">read</field>
+            <field name="allow_methods" eval="False"/>
+        </record>
+
+        <!-- The scope of the write server: write tools, never delete or methods. -->
+        <record id="ai_scope_write" model="ai.scope">
+            <field name="name">bedoo: read and write</field>
+            <field name="mode">all</field>
+            <field name="max_access">write</field>
+            <field name="allow_methods" eval="False"/>
+        </record>
+    </data>
+</odoo>

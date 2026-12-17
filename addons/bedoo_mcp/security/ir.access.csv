@@ -1,0 +1,2 @@
+id,name,model_id,group_id/id,operation,domain
+access_mcp_oauth_token_person,access_mcp_oauth_token_person,mcp.oauth.token,base.group_user,r,"[('bedoo_person_id', '=', user.id)]"

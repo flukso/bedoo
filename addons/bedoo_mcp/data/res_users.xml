@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        The only users that may own MCP keys and connections (see models/mcp_server_key.py).
+        Internal users without a password: nobody can log in as them. noupdate: bin/bedoo mcp
+        enable-write / disable-write switch mcp_rw, and an update must not undo that.
+    -->
+    <data noupdate="1">
+        <record id="user_mcp_ro" model="res.users">
+            <field name="name">MCP read-only</field>
+            <field name="login">mcp_ro</field>
+            <field name="company_id" ref="base.main_company"/>
+            <field name="company_ids" eval="[Command.link(ref('base.main_company'))]"/>
+            <!-- group_account_readonly also reads purchase orders and their lines -->
+            <field name="group_ids" eval="[Command.set([ref('account.group_account_readonly')])]"/>
+        </record>
+
+        <record id="user_mcp_rw" model="res.users">
+            <field name="name">MCP read/write</field>
+            <field name="login">mcp_rw</field>
+            <field name="company_id" ref="base.main_company"/>
+            <field name="company_ids" eval="[Command.link(ref('base.main_company'))]"/>
+            <field name="group_ids" eval="[Command.set([ref('account.group_account_invoice'), ref('purchase.group_purchase_user')])]"/>
+            <!-- archived until `bin/bedoo mcp enable-write` -->
+            <field name="active" eval="False"/>
+        </record>
+    </data>
+</odoo>

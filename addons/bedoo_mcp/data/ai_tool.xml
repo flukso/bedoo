@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!--
+        Write tools. They only act on the models of the system parameter bedoo_mcp.write_models
+        (set by `bin/bedoo mcp enable-write`), with the rights of mcp_rw, and only through an rw key:
+        any read-only key or connection runs them in a read-only transaction.
+    -->
+    <record id="tool_create_record" model="ai.tool">
+        <field name="name">create_record</field>
+        <field name="description">Create one record of a model that is open to writing through MCP. "values" maps field names to values, as search_read returns them (many2one fields as record IDs). Returns the new record's ID. Every call waits for the person's approval.</field>
+        <field name="model_id" ref="base.model_ir_model"/>
+        <field name="function_name">_bedoo_mcp_create_record</field>
+        <field name="kind">generic</field>
+    </record>
+    <record id="tool_update_record" model="ai.tool">
+        <field name="name">update_record</field>
+        <field name="description">Change fields of existing records of a model that is open to writing through MCP. "ids" are the record IDs and "values" maps field names to their new values. Every call waits for the person's approval.</field>
+        <field name="model_id" ref="base.model_ir_model"/>
+        <field name="function_name">_bedoo_mcp_update_record</field>
+        <field name="kind">generic</field>
+    </record>
+</odoo>

@@ -29,7 +29,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
 | UI | OCA `web_responsive` (our fork of OCA/web): full-screen app menu with menu search, sticky list headers and footers, mobile layout, per-user menu settings | ✅ Phase 3c (JS unit tests, clickbot and manual check pending) |
 | UI | Environment ribbon from the server's `[bedoo] role`: green "DEV (db)", orange "TEST (db)", none on prod; follows the server, not the database, so a restored copy is marked at once | ✅ Phase 3c |
-| AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
+| AI | MCP server inside Odoo (OCA `ai_tool`, `ai_tool_read`, `ai_oca_mcp`, our fork + `bedoo_mcp`): generic read tools, read-only by default (every read-only call runs in a read-only database transaction), keys and OAuth connections only for the `mcp_ro`/`mcp_rw` users, write access switched by `bedoo mcp enable-write`/`disable-write` with an expiry, a model allowlist and approval of every write; credentials purged on clones | 🚧 Phase 4 (built and tested; not yet installed by `bedoo_base`) |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
 
@@ -59,12 +59,17 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
   - the **Peppol identity binding**: Peppol calls are refused when `database.uuid` or the server's `instance_id` no longer match, which is what happens on a restored clone.
   - the **environment ribbon** override: `dev`/`test` ribbon with the database name, none on `prod`, from the server's role at every page load.
   - the `bedoo.maintenance` helpers for restore purges and company setup.
-- **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials purged. An older dump is first upgraded to the checkout's version; if any step fails, the restored database is dropped.
+- **`bedoo_mcp`** (Phase 4, not yet a dependency of `bedoo_base`) puts bedoo's policy on top of OCA's MCP server (`ai_oca_mcp`):
+  - every tool call of a read-only key or OAuth connection runs on its own **read-only PostgreSQL transaction** (`registry.cursor(readonly=True)`), and the request's cursor is read-only while the tool runs, so no tool can write, whatever it declares or whoever its user is; the call log is written afterwards, on the read/write cursor;
+  - keys and OAuth connections belong to two service users only: `mcp_ro` (accounting read-only, purchase orders readable) and `mcp_rw` (invoicing, purchase user; archived unless write access is on). An OAuth connection acts as `mcp_ro` for the person who approved it;
+  - write tools act only on the models of an allowlist, through an `rw` key of `mcp_rw` that expires within 30 days, and every write waits for the person's approval;
+  - `bin/bedoo mcp` switches write access on and off; a non-prod restore deletes every MCP credential.
+- **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials (and, with `bedoo_mcp`, every MCP key, OAuth client, code and connection) purged. An older dump is first upgraded to the checkout's version; if any step fails, the restored database is dropped.
 
 ## Repository structure
 
 ```
-bin/bedoo                  host CLI (dev pod, sources, config, DB, tests, backup/restore, upgrade, lock, company apply)
+bin/bedoo                  host CLI (dev pod, sources, config, DB, tests, backup/restore, upgrade, lock, company apply, mcp)
 container/
   Containerfile            image: base → dev → prod (debian:trixie-slim, pinned digest)
   pod-dev.sh               podman pod functions used by bin/bedoo
@@ -90,6 +95,7 @@ addons/
   bedoo_bank_dedup/        Ponto/CODA cross-source deduplication, review queue, CODA balance control
   bedoo_ponto_payment/     payment orders as Ponto bulk payments, with the pain.001 fallback
   bedoo_invoice_xml_import/ Peppol BIS 3 XML bulk import and the per-company invoice document key
+  bedoo_mcp/               MCP policy: read-only transaction, mcp_ro/mcp_rw users, rw keys, write tools, clone purge
 tests/cli/test_upgrade.sh  CLI regression test: upgrade guards and migrations, constraints check (needs the dev pod)
 docs/conventions.md        names, paths, pins and interfaces shared by all components
 tools/check-denylist.sh    company-neutrality check (local git-ignored .bedoo-denylist)
