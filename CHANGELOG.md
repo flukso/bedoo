@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - Supplier payments: payment orders with SEPA credit transfer (pain.001).
   - Belgian VAT: the VAT return (`mis_builder`, `l10n_be_mis_reports`) with Intervat XML (`l10n_be_mis_reports_xml`, our port), and the client and intra-EU listings (`l10n_be_vat_reports`, our port).
 - Accounting administrators get "Show Full Accounting Features", which the OCA menus require on Community.
-- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 498 tests.
+- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 500 tests.
 - Regression tests for the checks done by hand, in `bedoo_base` (tagged `bedoo`, each on its own Belgian company with the `be_comp` chart):
   - invoicing: the database chart, BE VAT grids, the invoice PDF, Peppol BIS 3 UBL export, purchase order to vendor bill;
   - bank: auto and manual reconciliation, CODA import and re-import refusal, Ponto setup and pull against a stubbed API (no network), deduplication;
@@ -93,6 +93,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - pre-commit configuration (ruff, ruff-format, xml/yaml/whitespace checks, shellcheck), with ruff settings in `pyproject.toml` and `.shellcheckrc`.
 
 ### Fixed
+- Customer invoices without a payment mode lost the company IBAN (none on the PDF, no `PayeeFinancialAccount` in the Peppol UBL): OCA `account_payment_mode` clears the bank account unless "Keep Bank Account Without Payment Mode" is set. `bedoo_base` now turns it on for every company (default for new companies, on install, and in the 20.0.0.3.0 migration). This also accounted for the failures of Odoo's own `account_edi_ubl_cii` tests on the bedoo stack.
+- `bedoo restore` of a dump older than the checkout failed half-way: the newer `bedoo_base` could not load, so the Peppol and bank purge never ran and the server stayed stopped. The restore now upgrades an older dump to `VERSION` first, refuses a newer one, and drops the restored database whenever a step fails (fail closed), also when `odoo db load` itself fails; it restarts the server it stopped. `tests/cli/test_upgrade.sh` covers both cases.
 - `l10n_be_mis_reports`: the VAT return evaluated every grid to 0. It still looked up the signed tax tags (`+03`, `-03`) that Odoo has not created since 18.0.
 - The demo data of `account_peppol` no longer fails on every update of a demo database. `bedoo_base` now owns its `account_peppol.edi.mode` parameter under the demo record's xml id. After demo data loads, `bedoo db init --demo` restores the `test` mode.
 - `bedoo test` runs with auto-reload off (`--dev=`), so edits elsewhere no longer restart a test run.

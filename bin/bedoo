@@ -402,6 +402,45 @@ with zipfile.ZipFile(sys.argv[1]) as z, z.open('dump.sql') as f:
 PY
 }
 
+# restore_to_checkout_version <db>: a restored dump must run the code of this checkout.
+# An older bedoo_base is upgraded in place (its modules can't load otherwise, e.g.
+# when a newer bedoo_base depends on modules the dump doesn't have yet). A newer one
+# is a downgrade: the database is dropped. Prints nothing on success.
+restore_to_checkout_version() {
+    local db="$1" version have
+    version="$(tr -d '[:space:]' < "$BEDOO_ROOT/VERSION")"
+    have="$(db_query "$db" "SELECT latest_version FROM ir_module_module WHERE name = 'bedoo_base' AND state = 'installed'")"
+    if [[ -z "$have" ]]; then
+        restore_fail "$db" "bedoo_base is not installed in the dump"
+    elif version_gt "$have" "$version"; then
+        restore_fail "$db" "the dump has bedoo_base $have, newer than this checkout ($version): no downgrades"
+    elif [[ "$have" != "$version" ]]; then
+        info "the dump has bedoo_base $have: upgrading it to $version before anything else"
+        image_fresh_check
+        sources_check
+        addon_hashes "$db" || restore_fail "$db" "upgrade of the restored database failed"
+        have="$(db_query "$db" "SELECT latest_version FROM ir_module_module WHERE name = 'bedoo_base' AND state = 'installed'")"
+        [[ "$have" == "$version" ]] || restore_fail "$db" "bedoo_base is at '$have' after the upgrade, expected $version"
+    fi
+}
+
+# restore_fail <db> <message>: fail closed. A restored database that was not brought
+# to this checkout's version and purged must never be served: drop it, then die.
+restore_fail() {
+    local db="$1"; shift
+    echo "$PROG: ERROR: $*; dropping $db" >&2
+    db_query postgres "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" >/dev/null 2>&1 \
+        || { echo "$PROG: ERROR: could not drop $db: drop it by hand before starting a server" >&2; exit 1; }
+    # Its filestore too, or the next `db load` under this name fails on it.
+    odoo_exec rm -rf -- "/var/lib/bedoo/filestore/$db" || true
+    # The half-restored database is gone, so the server may run again (was_running is
+    # cmd_restore's local, visible here through bash's dynamic scoping).
+    if (( ${was_running:-0} )); then
+        podman start "$BEDOO_ODOO_CT" >/dev/null && info "restarted $BEDOO_ODOO_CT"
+    fi
+    exit 1
+}
+
 cmd_restore() {
     load_env
     local zip="" db="" move=0 force=() arg
@@ -433,8 +472,13 @@ cmd_restore() {
     # shellcheck disable=SC2064
     [[ -n "$copied" ]] && trap "rm -f '$copied'" EXIT
 
-    local old_uuid new_uuid was_running=0
+    local old_uuid new_uuid was_running=0 ours=1
     old_uuid="$(zip_uuid "$abs")"
+    # A database that exists before the load is only replaced with --force; without it,
+    # a failed load must never drop it (restore_fail drops only what this restore made).
+    if db_exists "$db" && (( ${#force[@]} == 0 )); then
+        ours=0
+    fi
 
     # Restore and purge before any server sees the database.
     if ct_running "$BEDOO_ODOO_CT"; then
@@ -445,7 +489,9 @@ cmd_restore() {
 
     if (( move )); then
         info "PROD restore (--move): database.uuid is kept"
-        odoo_bin db load "${force[@]}" --move "$db" "$ct_path"
+        odoo_bin db load "${force[@]}" --move "$db" "$ct_path" \
+            || { (( ours )) && restore_fail "$db" "odoo db load failed"; die "odoo db load failed"; }
+        restore_to_checkout_version "$db"
         new_uuid="$(db_uuid "$db")"
         echo "database.uuid: dump $old_uuid -> restored $new_uuid"
         odoo_shell_stdin "$db" <<'PY'
@@ -454,15 +500,17 @@ print("peppol_status:", json.dumps(env['bedoo.maintenance'].peppol_status(), ind
 PY
     else
         info "clone restore: neutralize, new database.uuid, purge Peppol identity and bank credentials"
-        odoo_bin db load "${force[@]}" --neutralize "$db" "$ct_path"
-        odoo_shell_stdin "$db" <<'PY'
+        odoo_bin db load "${force[@]}" --neutralize "$db" "$ct_path" \
+            || { (( ours )) && restore_fail "$db" "odoo db load failed"; die "odoo db load failed"; }
+        restore_to_checkout_version "$db"
+        odoo_shell_stdin "$db" <<'PY' || restore_fail "$db" "purging the Peppol identity and bank credentials failed"
 env['bedoo.maintenance'].after_nonprod_restore()
 env.cr.commit()
 PY
         new_uuid="$(db_uuid "$db")"
         echo "database.uuid: dump $old_uuid -> restored $new_uuid"
         if [[ "$old_uuid" == "$new_uuid" ]]; then
-            die "the restored database kept its uuid; do not start a server on $db"
+            restore_fail "$db" "the restored database kept its uuid"
         fi
     fi
 

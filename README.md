@@ -24,7 +24,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Bulk import of Peppol BIS 3 XML files or zips (`bedoo_invoice_xml_import`): sales keep their original number in "Sales – imported", purchases become draft bills, import report; hard per-company deduplication on every UBL path (upload, e-mail, Peppol reception) | ✅ Phase 3b (folder polling optional) |
-| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 498 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 500 tests in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback; cross-source deduplication with a review queue and CODA balance control (`bedoo_bank_dedup`) | ✅ Phase 3 (to tune with real bank data) |
 | Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
 | AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
@@ -56,7 +56,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
   - the **Peppol prod guard**: every instance runs in `test` unless it is configured as `role = prod` and `peppol_mode = prod`.
   - the **Peppol identity binding**: Peppol calls are refused when `database.uuid` or the server's `instance_id` no longer match, which is what happens on a restored clone.
   - the `bedoo.maintenance` helpers for restore purges and company setup.
-- **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials purged.
+- **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials purged. An older dump is first upgraded to the checkout's version; if any step fails, the restored database is dropped.
 
 ## Repository structure
 

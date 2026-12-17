@@ -133,7 +133,9 @@ bedoo upgrade <db>... [--dry-run] [--no-backup]
                                 (updates addons whose hash changed; db init stores the baseline), checks bedoo_base = VERSION
 bedoo lock                      build target build-dev with BEDOO_UNLOCKED=1, pip freeze --all -> requirements/constraints.txt
 bedoo backup <db>               odoo db dump (zip incl. filestore) -> backups/<db>-<UTC timestamp>.zip
-bedoo restore <zip> <db>        non-prod: odoo db load --neutralize (copy mode = new uuid) + after_nonprod_restore()
+bedoo restore <zip> <db>        non-prod: odoo db load --neutralize (copy mode = new uuid), an older dump upgraded to
+                                this checkout's VERSION, then after_nonprod_restore(); on any failure the restored
+                                database is dropped (fail closed). A dump newer than the checkout is refused.
                                 prod: odoo db load --move, only if BEDOO_ROLE=prod and the instance binding matches
 bedoo company apply <name> <db>
 bedoo peppol status|purge-identity <db>

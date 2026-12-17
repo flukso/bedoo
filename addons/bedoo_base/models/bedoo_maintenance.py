@@ -60,6 +60,18 @@ class BedooMaintenance(models.AbstractModel):
         return module.state
 
     @api.model
+    def _keep_invoice_bank_account(self):
+        """Keep the company bank account on customer invoices without a payment mode.
+
+        See res_company.keep_partner_bank_without_payment_mode. Called on install only
+        (data/bedoo_invoice_bank.xml, noupdate), so an administrator may switch it off.
+        """
+        self._bedoo_check_access()
+        companies = self.env['res.company'].sudo().search([('keep_partner_bank_without_payment_mode', '=', False)])
+        companies.keep_partner_bank_without_payment_mode = True
+        return companies.ids
+
+    @api.model
     def _enforce_peppol_mode(self):
         """Force ``account_peppol.edi.mode`` to the server's non-prod mode, unless this is the
         production server. Runs on install and on every update (data/bedoo_peppol_guard.xml).

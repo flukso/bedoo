@@ -11,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BEDOO="$ROOT/bin/bedoo"
 DB="${BEDOO_CLI_TEST_DB:-bedoo_cli_test}"
+DB_R="${DB}_restored"
 MANIFEST="$ROOT/addons/bedoo_base/__manifest__.py"
 TOUCHED=(VERSION addons/bedoo_base/__manifest__.py requirements/bedoo.txt repos.yaml)
 
@@ -34,21 +35,27 @@ cleanup() {
     rm -rf "$migration_dir"
     rmdir "$ROOT/addons/bedoo_base/migrations" 2>/dev/null || true
     rm -rf "$work"
-    "$BEDOO" psql postgres -XAtqc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1 || true
+    for d in "$DB" "$DB_R"; do drop_db "$d"; done
     rm -f "$ROOT/backups/$DB"-*.zip
 }
 trap cleanup EXIT
 
+# drop_db <db>: the database and its filestore (a leftover filestore breaks `db load`).
+drop_db() {
+    "$BEDOO" psql postgres -XAtqc "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)" >/dev/null 2>&1 || true
+    podman exec bedoo-dev-odoo rm -rf -- "/var/lib/bedoo/filestore/$1" >/dev/null 2>&1 || true
+}
 restore() { for f in "${TOUCHED[@]}"; do cp "$work/orig/$f" "$ROOT/$f"; done; }
 param() { "$BEDOO" psql "$DB" -XAtqc "SELECT value FROM ir_config_parameter WHERE key = '$1'"; }
-db_version() { "$BEDOO" psql "$DB" -XAtqc "SELECT latest_version FROM ir_module_module WHERE name = 'bedoo_base'"; }
+db_version() { "$BEDOO" psql "${1:-$DB}" -XAtqc "SELECT latest_version FROM ir_module_module WHERE name = 'bedoo_base'"; }
+db_present() { [[ "$("$BEDOO" psql postgres -XAtqc "SELECT 1 FROM pg_database WHERE datname = '$1'")" == 1 ]]; }
 
 # expect_fail <name> <pattern> <command...>: the command fails and its output matches pattern.
 expect_fail() {
     local name="$1" pattern="$2" out
     shift 2
     if out="$("$@" 2>&1)"; then
-        fail "$name: succeeded, expected a refusal"
+        fail "$name: succeeded, expected a refusal:"$'\n'"$(tail -5 <<<"$out")"
     elif grep -qE "$pattern" <<<"$out"; then
         pass "$name"
     else
@@ -57,7 +64,8 @@ expect_fail() {
 }
 
 echo "# creating $DB"
-"$BEDOO" psql postgres -XAtqc "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null
+drop_db "$DB"
+drop_db "$DB_R"
 "$BEDOO" db init "$DB" >"$work/init.log" 2>&1 || { tail -20 "$work/init.log"; exit 1; }
 
 # 1. A fresh database has a hash baseline: a dry run finds nothing to update.
@@ -104,10 +112,41 @@ if grep -qE ' (ERROR|CRITICAL) ' "$work/up.log"; then fail "ERROR lines in the u
 out="$("$BEDOO" upgrade "$DB" --no-backup --dry-run 2>&1)"
 if grep -q "hash changed" <<<"$out"; then fail "second dry run still lists addons"; else pass "second run: nothing to update"; fi
 
+# 3b. Restoring the pre-upgrade backup (bedoo_base $current) into this checkout ($bumped):
+#     the clone is upgraded first, its migration runs, then the purge runs.
+# compgen -G lists in directory order (random on some filesystems): sort.
+pre_backup="$(compgen -G "$ROOT/backups/$DB-*.zip" | sort | head -1)"
+if "$BEDOO" restore "$pre_backup" "$DB_R" >"$work/restore-old.log" 2>&1; then
+    pass "restore of an older dump"
+else
+    fail "restore of an older dump:"$'\n'"$(tail -8 "$work/restore-old.log")"
+fi
+if [[ "$(db_version "$DB_R")" == "$bumped" ]]; then
+    pass "older dump upgraded to $bumped during the restore"
+else
+    fail "restored dump is at '$(db_version "$DB_R")'"
+fi
+if grep -q "database.uuid: dump .* -> restored" "$work/restore-old.log"; then
+    pass "purge ran on the restored clone"
+else
+    fail "no purge/uuid report in the restore log"
+fi
+drop_db "$DB_R"
+"$BEDOO" backup "$DB" >"$work/backup-new.log" 2>&1 || fail "backup at $bumped:"$'\n'"$(tail -5 "$work/backup-new.log")"
+new_backup="$(compgen -G "$ROOT/backups/$DB-*.zip" | sort | tail -1)"
+echo "# pre-upgrade dump: ${pre_backup##*/}; $bumped dump: ${new_backup##*/}"
+if [[ "$new_backup" == "$pre_backup" ]]; then
+    fail "no new dump at $bumped:"$'\n'"$(cat "$work/backup-new.log")"$'\n'"$(ls -la --time-style=full-iso "$ROOT/backups")"
+fi
+
 # 4. Back to the real checkout = a downgrade for this database: refused.
 restore
 rm -rf "$migration_dir"
 expect_fail "downgrade refused" "no downgrades" "$BEDOO" upgrade "$DB" --no-backup
+
+# 4b. Restoring a dump newer than the checkout fails closed: no database is left behind.
+expect_fail "restore of a newer dump refused" "no downgrades" "$BEDOO" restore "$new_backup" "$DB_R"
+if db_present "$DB_R"; then fail "the refused restore left $DB_R behind"; else pass "the refused restore left no database"; fi
 
 # 5. Image older than its inputs: refused.
 echo "# cli test" >> "$ROOT/requirements/bedoo.txt"

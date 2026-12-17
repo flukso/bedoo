@@ -30,6 +30,7 @@
         "data/bedoo_peppol_guard.xml",
         "data/bedoo_odoobot.xml",
         "data/bedoo_account_groups.xml",
+        "data/bedoo_invoice_bank.xml",
         "views/res_config_settings_views.xml",
     ],
     "installable": True,

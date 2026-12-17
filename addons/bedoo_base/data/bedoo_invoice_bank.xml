@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- noupdate: on install only, so an administrator may still switch it off.
+         Upgrades from before 20.0.0.3.0: migrations/20.0.0.3.0/post-migrate.py. -->
+    <function model="bedoo.maintenance" name="_keep_invoice_bank_account"/>
+</odoo>

@@ -66,6 +66,13 @@ class TestFlowInvoicing(AccountTestInvoicingCommon):
                 'is_company': True,
             }
         )
+        cls.company_bank = cls.env['res.partner.bank'].create(
+            {
+                'account_number': 'BE78001000001086',
+                'partner_id': cls.company.partner_id.id,
+                'allow_out_payment': True,
+            }
+        )
         cls.tax_sale_21 = cls.env['account.chart.template'].ref('attn_VAT-OUT-21-L')
         cls.tax_purchase_21 = cls.env['account.chart.template'].ref('attn_VAT-IN-V81-21')
 
@@ -146,6 +153,29 @@ class TestFlowInvoicing(AccountTestInvoicingCommon):
             ),
             'BE0477472701',
         )
+
+    def test_invoice_carries_company_iban(self):
+        """A customer invoice without a payment mode keeps the company IBAN: on the
+        invoice, and as PayeeFinancialAccount in the Peppol UBL.
+
+        Catches account_payment_mode (OCA) emptying the bank account, which made our
+        invoices go out without the account to pay to (fixed by bedoo_base defaulting
+        keep_partner_bank_without_payment_mode to True).
+        """
+        self.assertTrue(self.company.keep_partner_bank_without_payment_mode)
+        invoice = self._invoice()
+        self.assertFalse(invoice.payment_mode_id)
+        self.assertEqual(invoice.partner_bank_id, self.company_bank)
+        xml, _errors = self.env['account.edi.xml.ubl_bis3']._export_invoice(invoice)
+        tree = etree.fromstring(xml)
+        self.assertEqual(
+            tree.findtext('cac:PaymentMeans/cac:PayeeFinancialAccount/cbc:ID', namespaces=UBL_NS),
+            'BE78001000001086',
+        )
+
+    def test_main_company_keeps_invoice_bank_account(self):
+        """Existing companies get the setting too (install data / 20.0.0.3.0 migration)."""
+        self.assertTrue(self.env.ref('base.main_company').keep_partner_bank_without_payment_mode)
 
     def test_purchase_order_to_vendor_bill(self):
         """An outgoing PO (no stock) is confirmed and billed: 120 + 21% = 145.20 on a draft bill.
