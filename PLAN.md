@@ -35,6 +35,7 @@ Scope: invoicing and accounting first. Stock, CRM/leads, quotations, sales order
 | SEPA payment files (pain.001) | `account_payment_order`, `account_banking_sepa_credit_transfer` (bank-payment) | ✅ | ❌ (branch empty) |
 | MIS engine and dependencies | `mis_builder`, `date_range`, `report_xlsx` | ✅ | ✅ |
 | MCP | `ai_oca_mcp` (ai) | – | 19.0 only |
+| Responsive backend UI | `web_responsive` (web) | ✅ | ✅ (merged 2026-10) |
 
 **Bottom line:** the porting work is not only in `l10n-belgium`. The modules that matter most for daily work are the reconciliation widget, assets, payment orders and financial reports, and they live in other OCA repos. They are a prerequisite for everything else.
 
@@ -348,6 +349,45 @@ The company stays on **Billtobox/Banqup** for live Peppol traffic until the prod
 4. Check with an SMP/Peppol directory lookup that the participant now resolves to Odoo's access point. Then send a first real invoice and receive one.
 5. Keep the Billtobox account read-only for stragglers and for the legal archive of earlier invoices (retention).
 6. **Rollback:** request a migration key from Odoo (Settings > Peppol) and re-register with Billtobox/Banqup.
+
+### Phase 3c: backend UI with OCA `web_responsive` and an environment ribbon
+**Why:** Community 20's web client has no full-screen app menu (only the navbar's "all apps" dropdown) and is awkward on small screens. OCA `web_responsive` (LGPL-3) adds:
+- the full-screen app menu with fuzzy menu search (Fuse.js), and optionally a redirect to it after login;
+- sticky list headers and footers, a sticky form status bar, bigger list checkboxes;
+- a mobile layout: compact control panel, view switcher, chatter and file viewer;
+- dark-mode styles for its own parts (Odoo 20 core has a dark bundle, `web.assets_web_dark`);
+- per-user settings on `res.users`: menu search type, app menu theme, redirect to home.
+
+**Upstream state (checked 2026-12-17):**
+- **Already merged on OCA/web 20.0**: #3679 (migration) and #3823 (fixes), version 20.0.1.0.1. Depends only on `web`, `web_tour` and `mail`; `excludes: web_enterprise`. No port is needed, unlike Phase 2.
+- 19.0 fixes not yet on 20.0: two small SCSS fixes for the app menu when Odoo is installed as an app (PWA / standalone): `6fd2db6` (keep the menu above the view) and `f6971d7` (stacking). The manifest fix `bae133a` is already in 20.0.
+- No open 20.0 PRs for the module. Open 19.0 PRs to watch: #3838 (no RPC while the web client starts), #3640 (app menu hides open chat windows), #3770 (forward ports from 18.0). Not taking #3703 (complete refactor).
+- Its tests: Python (`test_ir_http`, `test_res_users`), one HOOT JS unit test (`apps_menu.test.js`) and a clickbot hook.
+
+**Gap on our side: no browser in the image.** Odoo's JS unit tests (HOOT), tours and clickbot need headless Chromium. The image has none, so today no JS or UI test runs, neither locally nor in CI. "Fully working" can't be shown without one.
+
+**Steps:**
+1. **Fork** OCA/web under the forks owner (as in Phase 2). `20.0-bedoo` = OCA 20.0 + `[MERGE] 20.0-fix-web_responsive-standalone`, a branch with the two 19.0 SCSS fixes cherry-picked. Pin it in `repos.yaml`; add it to the forks table in `docs/conventions.md`.
+2. **Install everywhere:** `bedoo_base` depends on `web_responsive` and `web_environment_ribbon` (see below), and its version is bumped. `bedoo upgrade` installs the new dependency on existing databases; `test_installed_apps` checks for it.
+3. **Browser for tests, dev/test image only:** Debian trixie's `chromium` in the `dev` target of `container/Containerfile`; `prod` stays without it. Measure the size cost. Check that Odoo 20's test runner works with trixie's Chromium version.
+4. **Automated tests:**
+   - `web_responsive`'s Python tests, and its HOOT test through Odoo's `WebSuite`, filtered to the module;
+   - a bedoo smoke tour (`bedoo_base/static/tests/tours/`): log in → open the app menu → search "Invoices" → open the list (sticky header) → open a posted invoice (status bar, chatter) → open a purchase order. One desktop run and one mobile run (`MobileWebSuite`-style viewport);
+   - the Odoo clickbot over our installed apps, once: it opens every menu and view and catches JS errors from any OCA module (reconciliation widget, MIS reports, payment orders) under the new layout. Too slow for every CI run, so run it on release tags or by hand (`bedoo test ui`).
+   - CI: the build-test job uses the dev image (with Chromium) and runs the JS-tagged tests.
+5. **Manual check** at desktop and phone widths, light and dark: the reconciliation widget (`account_reconcile_oca`), MIS report previews, payment order and Ponto forms, the Peppol send wizard, the CODA / XML import wizards, Settings › Peppol, and Discuss chat windows next to the app menu (#3640). Fix in our fork in OCA style (`[FIX] web_responsive: ...`), never upstream automatically.
+6. **Defaults:** set the user preference defaults bedoo wants (e.g. redirect to the app menu after login) in `bedoo_base` data, `noupdate`.
+7. **Docs:** README features/structure, CHANGELOG, conventions (forks table, `bedoo test ui`).
+
+**Environment ribbon (decided 2026-12-17):** OCA `web_environment_ribbon` (OCA/web 20.0, AGPL-3) shows a corner ribbon on every backend page. bedoo drives it from the server's `[bedoo] role`, at runtime, not from stored settings:
+- `dev` → "DEV" with the database name, `test` → "TEST" with the database name, each in its own colour; `prod` → no ribbon;
+- because it reads `odoo.conf` on every page load, a production database restored on a dev or test server shows the ribbon at once, with no purge or setting needed, which complements the clone guards;
+- `bedoo_base` depends on it and overrides `web.environment.ribbon.backend.get_environment_ribbon`; the module's own `ribbon.*` parameters are ignored;
+- tests: one per role in Python, plus a check in the smoke tour that the ribbon is shown on dev.
+
+**Other OCA/web 20.0 modules, not part of this phase:** `web_refresher`, `web_dialog_size`, `web_m2x_options`. Not `web_chatter_position`: it overlaps with `web_responsive`'s chatter handling.
+
+**Risks:** the 20.0 module is young (merged 2026-10), so expect a few layout bugs with OCA modules that bring their own JS. Chromium adds a few hundred MB to the dev image. A core pin bump can break the module's patches on the web client; the smoke tour catches that.
 
 ### Phase 4: MCP inside Odoo (optional, after the accounting is stable)
 Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: the only MCP trace is the placeholder text `e.g. "Odoo MCP"` in the API-key dialog. Odoo's own MCP is in the Enterprise `ai` app and uses IAP credits.
