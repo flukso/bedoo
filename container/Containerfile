@@ -2,13 +2,17 @@
 # Build context = repo root, e.g.:
 #   podman build -f container/Containerfile --target dev  -t localhost/bedoo:dev .
 #   podman build -f container/Containerfile --target prod -t localhost/bedoo:$(cat VERSION) .
-# Stages: base -> dev (sources bind-mounted at runtime) and base -> prod (sources baked in).
+# Stages: system (runtime packages) -> build (+ compilers, venv) -> build-dev (+ dev-only pins);
+# dev = system + venv from build-dev (sources bind-mounted at runtime);
+# prod = system + venv from build + sources baked in.
 # Company configuration never enters the image (see .containerignore).
 
-FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS system
 
+# PYTHONPATH: `import odoo` for click-odoo tools (click-odoo-update in `bedoo upgrade`).
 ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/bedoo/venv \
+    PYTHONPATH=/opt/bedoo/src/odoo \
     PATH=/opt/bedoo/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 COPY setup/00-system.sh /opt/bedoo/setup/00-system.sh
@@ -16,10 +20,6 @@ RUN /opt/bedoo/setup/00-system.sh
 # Set only after 00-system.sh has generated the locales.
 ENV LANG=en_US.UTF-8 \
     LC_ALL=en_US.UTF-8
-
-COPY requirements/ /opt/bedoo/requirements/
-COPY setup/10-python.sh /opt/bedoo/setup/10-python.sh
-RUN /opt/bedoo/setup/10-python.sh
 
 RUN groupadd --gid 1000 odoo \
  && useradd --uid 1000 --gid 1000 --home-dir /var/lib/bedoo --no-create-home --shell /bin/bash odoo \
@@ -40,16 +40,33 @@ WORKDIR /var/lib/bedoo
 EXPOSE 8069 8072
 
 # ---------------------------------------------------------------------------
+# build: compilers and -dev headers, venv built here. Runtime stages copy only the venv.
+FROM system AS build
+RUN /opt/bedoo/setup/00-system.sh --build-deps
+COPY requirements/ /opt/bedoo/requirements/
+COPY setup/10-python.sh /opt/bedoo/setup/10-python.sh
+# BEDOO_UNLOCKED=1: install without requirements/constraints.txt (used by `bedoo lock`).
+ARG BEDOO_UNLOCKED=
+RUN BEDOO_UNLOCKED="$BEDOO_UNLOCKED" /opt/bedoo/setup/10-python.sh
+
+FROM build AS build-dev
+ARG BEDOO_UNLOCKED=
+RUN BEDOO_UNLOCKED="$BEDOO_UNLOCKED" /opt/bedoo/setup/10-python.sh --dev
+
+# ---------------------------------------------------------------------------
 # dev: src/, addons/, repos.yaml and run/odoo.conf are bind-mounted by bin/bedoo.
-FROM base AS dev
-RUN /opt/bedoo/setup/10-python.sh --dev
+FROM system AS dev
+COPY --from=build-dev /opt/bedoo/venv /opt/bedoo/venv
+COPY requirements/ /opt/bedoo/requirements/
 USER odoo
 EXPOSE 8069 8072 5678
 CMD ["odoo"]
 
 # ---------------------------------------------------------------------------
-# prod: pinned sources and bedoo addons baked in; no dev tools.
-FROM base AS prod
+# prod: pinned sources and bedoo addons baked in; no dev tools, no compilers.
+FROM system AS prod
+COPY --from=build /opt/bedoo/venv /opt/bedoo/venv
+COPY requirements/ /opt/bedoo/requirements/
 COPY --chown=odoo:odoo src/ /opt/bedoo/src/
 COPY --chown=odoo:odoo addons/ /opt/bedoo/addons/
 USER odoo

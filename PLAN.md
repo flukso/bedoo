@@ -117,7 +117,9 @@ Added at the end of Phase 1, once the image, tooling and `bedoo_base` exist, and
 ### Update and migration flow (`bedoo upgrade <tag>`)
 1. `bedoo backup`: `odoo db dump` (zip with the filestore), timestamped and kept per retention policy. Restores go through `odoo db load` only; see the Peppol identity guard in Phase 3b.
 2. `git checkout <tag>`, then build or pull the image `bedoo:<tag>`. In dev, `bedoo sources` also runs `gitaggregate`.
-3. Run `click-odoo-update` (or `odoo -u bedoo_base --stop-after-init`) in a one-off container of the new image. Odoo runs the `migrations/<version>/` scripts of every module whose version increased, `bedoo_base` included.
+3. Run `click-odoo-update` in a one-off container of the new image. It updates the addons whose source hash changed (the baseline is stored at `bedoo db init`), and Odoo runs the `migrations/<version>/` scripts of every module whose version increased, `bedoo_base` included.
+
+Implemented for dev in Phase 1 (`bedoo upgrade <db>...`): steps 1 and 3, with guards that refuse a stale image (label `bedoo.inputs`), sources off their pins and a `bedoo_base` downgrade. The production variant, which pulls the tagged image instead of building, comes with Phase 5.
 4. Smoke test: log in, render a test invoice, compute the VAT MIS report.
 5. Restart the pod on the new image. If anything failed, `bedoo restore <backup>` and start the previous image tag again.
 

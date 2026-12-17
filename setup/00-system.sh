@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # System packages for Odoo 20 on Debian 13 (trixie). Runs inside the image build as root.
+#   setup/00-system.sh               runtime packages, locales, wkhtmltopdf
+#   setup/00-system.sh --build-deps  compilers and -dev headers, only for building the venv
+#                                    (the image's build stage; the runtime stages never get them)
 # Idempotent: safe to re-run.
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
+mode="${1:-runtime}"
 
 WKHTMLTOX_URL="https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-3/wkhtmltox_0.12.6.1-3.bookworm_amd64.deb"
 WKHTMLTOX_SHA256="98ba0d157b50d36f23bd0dedf4c0aa28c7b0c50fcdcdc54aa5b6bbba81a3941d"
@@ -15,23 +19,30 @@ apt_install() {
 
 apt-get update
 
+if [[ "$mode" == "--build-deps" ]]; then
+    # Build deps for pinned packages without cp313 wheels (psycopg2, python-ldap).
+    apt_install \
+        build-essential pkg-config python3-dev python3-venv \
+        libpq-dev libldap-dev libsasl2-dev \
+        libxml2-dev libxslt1-dev libjpeg-dev zlib1g-dev libffi-dev
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    exit 0
+fi
+[[ "$mode" == "runtime" ]] || { echo "usage: $0 [--build-deps]" >&2; exit 2; }
+
 # Runtime basics, client tools, fonts and locales.
+# libpq5, libldap2 and libsasl2-2 are what the compiled psycopg2 and python-ldap
+# extensions link against (checked with ldd); all other wheels bundle their libraries.
 apt_install \
     ca-certificates curl git gettext-base locales tzdata \
-    python3 python3-venv python3-dev \
+    python3 \
     postgresql-client-17 \
+    libpq5 libldap2 libsasl2-2 \
     libmagic1t64 \
     fontconfig \
     fonts-dejavu-core fonts-noto-core fonts-inconsolata fonts-font-awesome \
     fonts-roboto-unhinted fonts-urw-base35
-
-# Build deps for pinned packages without cp313 wheels (psycopg2, python-ldap).
-# The -dev packages are kept: they pull in the runtime libraries the built
-# extensions link against, and removing them safely is not worth the complexity.
-apt_install \
-    build-essential pkg-config \
-    libpq-dev libldap-dev libsasl2-dev \
-    libxml2-dev libxslt1-dev libjpeg-dev zlib1g-dev libffi-dev
 
 # Locales
 for loc in "${LOCALES[@]}"; do

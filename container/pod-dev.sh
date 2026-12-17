@@ -93,6 +93,37 @@ image_check() {
     podman image exists "$BEDOO_IMAGE_DEV" || die "image $BEDOO_IMAGE_DEV not found; run 'bedoo dev build'"
 }
 
+# Hash of everything the image is built from; stored as the label bedoo.inputs
+# by `bedoo dev build` and compared by `bedoo upgrade`.
+image_inputs_hash() {
+    (
+        cd "$BEDOO_ROOT"
+        cat container/Containerfile setup/00-system.sh setup/10-python.sh requirements/*.txt
+    ) | sha256sum | cut -c1-16
+}
+
+image_fresh_check() {
+    local have want
+    image_check
+    have="$(podman image inspect -f '{{index .Config.Labels "bedoo.inputs"}}' "$BEDOO_IMAGE_DEV" 2>/dev/null || true)"
+    want="$(image_inputs_hash)"
+    [[ "$have" == "$want" ]] || die "image $BEDOO_IMAGE_DEV is older than container/, setup/ or requirements/; run 'bedoo dev build'"
+}
+
+# Every src/<dir> must be at the sha pinned in repos.yaml.
+sources_check() {
+    local dir sha head n=0
+    while read -r dir sha; do
+        n=$((n + 1))
+        head="$(git -C "$BEDOO_ROOT/src/$dir" rev-parse HEAD 2>/dev/null || true)"
+        [[ "$head" == "$sha" ]] || die "src/$dir is at ${head:-nothing}, repos.yaml pins $sha; run 'bedoo sources'"
+    done < <(awk '
+        /^\.\/[^ ]+:[[:space:]]*$/ { dir = substr($1, 3, length($1) - 3) }
+        /^[[:space:]]*- origin [0-9a-f]{40}[[:space:]]*$/ { print dir, $3 }
+    ' "$BEDOO_ROOT/repos.yaml")
+    (( n > 0 )) || die "no pins found in repos.yaml"
+}
+
 odoo_start() {
     image_check
     db_start
