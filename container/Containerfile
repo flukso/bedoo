@@ -56,6 +56,9 @@ RUN BEDOO_UNLOCKED="$BEDOO_UNLOCKED" /opt/bedoo/setup/10-python.sh --dev
 # ---------------------------------------------------------------------------
 # dev: src/, addons/, repos.yaml and run/odoo.conf are bind-mounted by bin/bedoo.
 FROM system AS dev
+# Headless Chromium for Odoo's JS unit tests, tours and the clickbot (dev/CI only; prod has none).
+RUN /opt/bedoo/setup/00-system.sh --browser
+ENV ODOO_BROWSER_BIN=/usr/bin/chromium-headless-shell
 COPY --from=build-dev /opt/bedoo/venv /opt/bedoo/venv
 COPY requirements/ /opt/bedoo/requirements/
 USER odoo

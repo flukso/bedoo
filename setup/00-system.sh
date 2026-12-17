@@ -3,6 +3,8 @@
 #   setup/00-system.sh               runtime packages, locales, wkhtmltopdf
 #   setup/00-system.sh --build-deps  compilers and -dev headers, only for building the venv
 #                                    (the image's build stage; the runtime stages never get them)
+#   setup/00-system.sh --browser     headless Chromium for Odoo's browser tests (HOOT, tours,
+#                                    clickbot); only the dev stage, never prod
 # Idempotent: safe to re-run.
 set -euo pipefail
 
@@ -29,7 +31,16 @@ if [[ "$mode" == "--build-deps" ]]; then
     rm -rf /var/lib/apt/lists/*
     exit 0
 fi
-[[ "$mode" == "runtime" ]] || { echo "usage: $0 [--build-deps]" >&2; exit 2; }
+if [[ "$mode" == "--browser" ]]; then
+    # Debian's headless-only Chromium build (~200 MB smaller than `chromium`). Odoo does not
+    # look for this name on PATH, so the dev image sets ODOO_BROWSER_BIN to it.
+    apt_install chromium-headless-shell
+    chromium-headless-shell --version
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    exit 0
+fi
+[[ "$mode" == "runtime" ]] || { echo "usage: $0 [--build-deps|--browser]" >&2; exit 2; }
 
 # Runtime basics, client tools, fonts and locales.
 # libpq5, libldap2 and libsasl2-2 are what the compiled psycopg2 and python-ldap

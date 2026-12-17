@@ -27,7 +27,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 511 tests in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback; cross-source deduplication with a review queue and CODA balance control (`bedoo_bank_dedup`) | ✅ Phase 3 (to tune with real bank data) |
 | Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
-| UI | OCA `web_responsive` (our fork of OCA/web): full-screen app menu with menu search, sticky list headers and footers, mobile layout, per-user menu settings | ✅ Phase 3c (Chromium tests and manual check pending) |
+| UI | OCA `web_responsive` (our fork of OCA/web): full-screen app menu with menu search, sticky list headers and footers, mobile layout, per-user menu settings | ✅ Phase 3c (JS unit tests, clickbot and manual check pending) |
 | UI | Environment ribbon from the server's `[bedoo] role`: green "DEV (db)", orange "TEST (db)", none on prod; follows the server, not the database, so a restored copy is marked at once | ✅ Phase 3c |
 | AI | MCP server inside Odoo (OCA `ai_oca_mcp` port + `bedoo_mcp`): read-only by default (read-only database transaction), write access switchable with an expiry | 📋 Phase 4 |
 
@@ -69,7 +69,7 @@ container/
   Containerfile            image: base → dev → prod (debian:trixie-slim, pinned digest)
   pod-dev.sh               podman pod functions used by bin/bedoo
 setup/
-  00-system.sh             image build: system packages, locales, fonts, wkhtmltopdf, psql 17
+  00-system.sh             image build: system packages, locales, fonts, wkhtmltopdf, psql 17; --browser: headless Chromium (dev image only)
   10-python.sh             image build: venv + pinned Python requirements
   30-sources.sh            fetch pinned Odoo/OCA sources (git-aggregator) into src/
   40-config.sh             render run/odoo.conf from template + .env + company overlay
@@ -84,7 +84,7 @@ addons/
   bedoo_base/              meta-module, guards, maintenance helpers, migrations/
     tests/test_flow_*.py   end-to-end regression tests: invoicing + Peppol UBL, bank, SEPA, reports + assets, BE VAT
     tests/data/intervat/   official Intervat XSDs (verbatim, sha256 in SOURCES.md)
-    tests/test_ui_smoke.py backend smoke tour, desktop and phone size (needs Chromium; skipped without it)
+    tests/test_ui_smoke.py backend smoke tour, desktop and phone size (headless Chromium in the dev image)
     static/tests/tours/    the tour: app menu, invoice list/form, purchase order, environment ribbon
   bedoo_sepa_be_structured/ Belgian structured communication in SEPA credit transfers
   bedoo_bank_dedup/        Ponto/CODA cross-source deduplication, review queue, CODA balance control
