@@ -61,7 +61,7 @@ jobs:
         run: echo "IMAGE=ghcr.io/${REPO,,}" >> "$GITHUB_ENV"
       - name: Restore pinned sources
         id: src
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: src
           key: bedoo-src-${{ hashFiles('repos.yaml') }}
