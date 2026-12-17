@@ -65,7 +65,7 @@ bedoo/
 ├── addons/                     # bedoo's own modules
 │   ├── bedoo_base/             # meta-module: depends on everything we deploy. Its version = bedoo version
 │   │   └── migrations/20.0.x.y.z/{pre,post}-migrate.py   # internal data migrations
-│   └── bedoo_be_*/             # own extensions (e.g. NBB filing helper, Van Breda specifics)
+│   └── bedoo_be_*/             # own extensions (e.g. NBB filing helper, bank-specific match rules)
 ├── container/
 │   ├── Containerfile           # FROM debian:trixie-slim@sha256:…; stage "dev" (sources bind-mounted),
 │   │                           #   stage "prod" (src/ + addons/ baked in)
@@ -155,13 +155,13 @@ Port in dependency order. Start from the existing 19.0 and 20.0 PRs where one ex
 | # | Module | Why |
 |---|---|---|
 | 1 | `account_reconcile_model_oca`, `account_reconcile_oca` | Community has no reconciliation UI; daily bank processing needs it |
-| 2 | `account_statement_import_coda` (l10n-belgium) and `account_statement_import_online_ponto` (bank-statement-import) | Van Breda bank feed: Ponto as the primary source, CODA as the always-available fallback. A 19.0 PR exists for CODA; `account_statement_import_online` is already on 20.0. |
+| 2 | `account_statement_import_coda` (l10n-belgium) and `account_statement_import_online_ponto` (bank-statement-import) | Bank feed for any Ponto-connected bank: Ponto as the primary source, CODA as the always-available fallback. A 19.0 PR exists for CODA; `account_statement_import_online` is already on 20.0. |
 | 3 | `l10n_be_partner_identification` | KBO numbers (19.0 PR exists) |
 | 4 | `l10n_be_mis_reports` (finish the 20.0 PR) and `l10n_be_mis_reports_xml` | Quarterly VAT return and its Intervat XML export |
 | 5 | `l10n_be_vat_reports` | Annual client listing and intra-EU listing |
 | 6 | `account_financial_report` | GL, trial balance, aged receivables and payables |
 | 7 | `account_asset_management` | Depreciation models |
-| 8 | `account_payment_order`, `account_banking_pain_base`, `account_banking_sepa_credit_transfer` | Supplier payment batches: a pain.001 file uploaded to Van Breda, and the basis for Ponto payment initiation (Phase 3) |
+| 8 | `account_payment_order`, `account_banking_pain_base`, `account_banking_sepa_credit_transfer` | Supplier payment batches: a pain.001 file uploaded to the bank, and the basis for Ponto payment initiation (Phase 3) |
 | 9 | `l10n_be_intrastat_product` | Only if the company's intra-EU trade crosses the Intrastat thresholds |
 
 Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay in our own forks; upstream submission happens only on explicit request.
@@ -170,13 +170,15 @@ Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay
 - Phase 2: `l10n_be_mis_reports` provides the legal P&L and balance sheet layouts. Filing goes through the NBB web application, either by us or by the accountant.
 - Later: an own `bedoo_be_nbb_xbrl` module that exports the micro or abbreviated model as XBRL. Decide this with the accountant, since filing is often done by them anyway.
 
-### Phase 3: Bank Van Breda integration (Ponto primary, CODA always available)
-**Sources** (Van Breda is a Ponto-supported bank; Ponto is run by Isabel Group, has a PSD2 licence and is regulated by the NBB):
+### Phase 3: Bank integration (Ponto primary, CODA always available)
+**Bank-agnostic.** The feed works with **any bank Ponto connects to**, which covers most Belgian and many EU banks. Bank Van Breda is one verified example. Nothing in bedoo is specific to one bank: banks, accounts and Ponto credentials are runtime configuration (the company config and the provider records). Ponto is run by Isabel Group, has a PSD2 licence and is regulated by the NBB. Banks without Ponto support use the CODA fallback; most Belgian banks deliver CODA.
+
+**Sources:**
 
 | Function | Primary | Fallback (always kept working) |
 |---|---|---|
-| Fetch transactions | OCA `account_statement_import_online_ponto`: Ponto Connect API (`api.myponto.com`), scheduled pull per journal | Manual CODA export from Van Breda, imported with OCA `account_statement_import_coda` (or through Isabel) |
-| Pay suppliers | Payment initiation through Ponto (bulk payments) from a payment order | pain.001 SEPA file from `account_banking_sepa_credit_transfer`, uploaded in Van Breda online banking |
+| Fetch transactions | OCA `account_statement_import_online_ponto`: Ponto Connect API (`api.myponto.com`), scheduled pull per journal | Manual CODA export from the bank, imported with OCA `account_statement_import_coda` (or through Isabel) |
+| Pay suppliers | Payment initiation through Ponto (bulk payments) from a payment order | pain.001 SEPA file from `account_banking_sepa_credit_transfer`, uploaded in the bank's online banking |
 
 Both fallbacks stay installed, tested and documented in every release. CI runs the CODA import test on every build, so a Ponto outage or a dropped Ponto subscription never blocks bookkeeping.
 
@@ -185,7 +187,7 @@ Both fallbacks stay installed, tested and documented in every release. CI runs t
   - Ponto uses Ponto's transaction ID, so overlapping fetch windows never duplicate.
   - CODA uses `<coda seq>-<old bal date>-<new bal date>-<bank ref>-<txn ref>-<txn date>`.
   - Both the file import and the online import skip lines whose ID already exists. Re-importing the same CODA file is therefore harmless.
-- ❌ **Across sources, duplicates are NOT filtered.** The same Van Breda transaction gets a Ponto UUID through Ponto and a CODA-derived ID through CODA. If both are imported for the same period, the line is booked twice.
+- ❌ **Across sources, duplicates are NOT filtered.** The same bank transaction gets a Ponto UUID through Ponto and a CODA-derived ID through CODA. If both are imported for the same period, the line is booked twice.
 - ⚠️ CODA dedup also depends on the CODA sequence number and the balance dates. A bank-*regenerated* file with a different sequence for the same day would not be recognised.
 
 **Own module `bedoo_bank_dedup`** (depends on `account_statement_import_base`):
@@ -196,17 +198,17 @@ Both fallbacks stay installed, tested and documented in every release. CI runs t
    - Ambiguous: create the line in a "possible duplicate" review state, never deleted automatically. The user decides.
 3. **CODA as the control statement.** CODA carries the bank's official opening and closing balances. In compare mode, the CODA balances are checked against the journal's computed balance for that date, and any gap is reported. A monthly CODA import therefore reconciles the Ponto feed against the bank's legal statement.
 4. Tests: an overlapping Ponto and CODA period gives zero duplicates and a matching balance. A Ponto gap filled by CODA imports only the missing lines. Ambiguous cases land in review.
-5. *To verify with real data:* which Ponto attributes (`internalReference`, `endToEndId`, `remittanceInformation`, `valueDate`) Van Breda actually fills, to set the strongest match keys.
+5. *To verify with real data:* which Ponto attributes (`internalReference`, `endToEndId`, `remittanceInformation`, `valueDate`) each bank actually fills. The match keys are configurable per bank journal, with a sensible default, and bank-specific rules stay data, not code.
 
 **Payment initiation through Ponto.** No OCA module exists, not even on 18.0. Own module `bedoo_ponto_payment` on top of `account_payment_order`:
 - it sends a confirmed payment order to Ponto as a bulk payment.
-- the user then authorises it in Van Breda through Ponto's redirect flow, since PSD2 requires strong customer authentication by a signatory.
+- the user then authorises it at the bank through Ponto's redirect flow, since PSD2 requires strong customer authentication by a signatory.
 - status polling marks the order as uploaded or done.
 - If Ponto rejects it or is unavailable, the pain.001 file export remains one click away.
 
-*To confirm with Ponto/Van Breda:* bulk payment support for Van Breda accounts through Ponto, and the Ponto plan or cost for payments.
+*To confirm per bank with Ponto:* bulk payment support for that bank's accounts (support varies by bank), and the Ponto plan or cost for payments.
 
-**Setup:** a Ponto organisation account with the Van Breda accounts linked, and Ponto Connect API credentials (client ID and secret) stored in the provider record, never in git. Use the Ponto sandbox for dev and test, and live credentials only on the production server. This follows the same rule as Peppol: a non-prod `bedoo restore` also **purges the Ponto credentials** and deactivates the online providers.
+**Setup:** a Ponto organisation account with the company's bank accounts linked (any Ponto-supported bank, several banks possible), and Ponto Connect API credentials (client ID and secret) stored in the provider record, never in git. Use the Ponto sandbox for dev and test, and live credentials only on the production server. This follows the same rule as Peppol: a non-prod `bedoo restore` also **purges the Ponto credentials** and deactivates the online providers.
 
 ### Phase 3b: Peppol through Odoo's access point (test everywhere, prod only on the production server)
 The company stays on **Billtobox/Banqup** for live Peppol traffic until the production go-live. Odoo's `account_peppol` is the target.

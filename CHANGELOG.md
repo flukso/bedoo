@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to bedoo are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow `VERSION`
+(`<odoo major>.<minor>.<bedoo major>.<minor>.<patch>`, e.g. `20.0.0.1.0`), which is also the
+`bedoo_base` module version. Release tags are `v<VERSION>`.
+
+## [Unreleased]
+
+### Added
+- `PLAN.md`: roadmap for Odoo 20 Community with Belgian localisation.
+  - Debian 13 containers for dev and prod.
+  - The OCA porting order.
+  - The Peppol strategy: Odoo's access point, test mode by default, and protection against cloned identities.
+  - Bank-agnostic Ponto feed with CODA as the fallback.
+  - Peppol XML import as the invoice fallback and for the parallel run.
+  - MCP access, read-only by default.
+  - The plan for GitHub CI and release workflows.
+- `docs/conventions.md`: shared names, paths, image digests, source pins and module interfaces.
+- `README.md`: features, architecture, repository structure and quick start.
+- Host tooling:
+  - `bin/bedoo` CLI: dev pod, sources, config, shell, psql, test, db init, backup and restore, company apply, peppol status and purge-identity, hooks.
+  - `container/pod-dev.sh`: rootless podman pod with PostgreSQL 17 and Odoo. Odoo's Peppol prod endpoint is blocked inside the pod.
+  - `repos.yaml` and `setup/30-sources.sh`: Odoo 20.0 and the OCA repos (mis-builder, server-ux, reporting-engine, l10n-belgium), shallowly pinned at exact commits.
+  - `setup/40-config.sh`: generates `.env` secrets and the per-server instance id, and renders `run/odoo.conf` with the `[bedoo]` section and the company overlay. Refuses `peppol_mode = prod` unless `role = prod`.
+  - `setup/host-podman.sh`: one-time check of the dev host's podman setup.
+- Company-neutral repository:
+  - Git-ignored `config/company/` with committed `example.conf` and `example.yaml` templates.
+  - Git-ignored `.bedoo-denylist`, enforced by `tools/check-denylist.sh` and the `.githooks/pre-commit` hook.
+
+### Changed
+- The Ponto bank feed is bank-agnostic: it works with any bank Ponto connects to, and no bank is hard-coded.

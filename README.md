@@ -21,7 +21,7 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Peppol | Clone protection: the Peppol identity (`database.uuid`) is bound to one server instance | 🚧 Phase 1 |
 | Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |
 | Accounting | OCA reports ported to 20.0: Belgian P&L, balance sheet, VAT return with Intervat XML, client listing, GL, trial balance, assets, reconciliation | 📋 Phase 2 |
-| Banking | Ponto (PSD2) transaction feed for Van Breda, with CODA import as a permanent fallback and cross-source dedup | 📋 Phase 3 |
+| Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 📋 Phase 3 |
 | Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 📋 Phase 3 |
 | AI | External MCP server on the JSON-2 API: read-only by default, write access switchable with an expiry | 📋 Phase 4 |
 
@@ -78,6 +78,7 @@ docs/conventions.md        names, paths, pins and interfaces shared by all compo
 tools/check-denylist.sh    company-neutrality check (local git-ignored .bedoo-denylist)
 .githooks/pre-commit       runs the denylist check on staged changes
 PLAN.md                    roadmap, decisions, risks
+CHANGELOG.md               notable changes per release (Keep a Changelog)
 VERSION                    bedoo release version (= bedoo_base module version)
 ```
 
