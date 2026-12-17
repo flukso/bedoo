@@ -71,7 +71,7 @@ bedoo/
 │   │                           #   stage "prod" (src/ + addons/ baked in)
 │   ├── pod-dev.sh              # podman pod logic behind `bedoo dev …`
 │   └── quadlet/                # production units (.pod/.container/.volume) for podman ≥ 4.4 on Debian 13 hosts
-└── .github/workflows/          # pre-commit (OCA style), tests on a throw-away DB, image build
+└── .github/workflows/          # ci.yml (lint, denylist, build, tests) and release.yml (tagged prod image + release notes)
 ```
 
 ### Runtime: Debian 13 containers everywhere
@@ -89,6 +89,24 @@ The repo and everything it generates (images, modules, data files, docs, CI outp
 - **The image never contains company config.** Company files are bind-mounted (dev) or delivered as a podman secret or volume (prod), so one image serves any company.
 - **Module data is generic.** `bedoo_*` modules ship no company records. Company data enters only at runtime through `bedoo company apply` or the UI.
 - **Guard rail:** a pre-commit hook and a CI step grep the staged diff and build outputs against a **local, git-ignored denylist** (`.bedoo-denylist`, one term per line, such as company names, VAT numbers and domains). The list itself is never committed, since it would leak what it protects. CI gets the list from a secret.
+
+### CI and releases (GitHub Actions)
+Added at the end of Phase 1, once the image, tooling and `bedoo_base` exist, and extended in every later phase.
+- **`ci.yml`**, on push and pull request:
+  - **Lint:** pre-commit (OCA-style ruff, prettier and xml checks), `shellcheck` on `bin/` and `setup/`, `bash -n`.
+  - **Company-neutrality check:** `tools/check-denylist.sh` runs on the diff and on the built image's file tree. The denylist comes from a repository secret, never from a committed file.
+  - **Build:** the `dev` and `prod` targets of `container/Containerfile`, using podman or buildah on `ubuntu-latest`, with a layer cache.
+  - **Test:** fetch sources (`bedoo sources`), start the pod (PostgreSQL 17 plus the image), then run `bedoo db init` and `bedoo test` for every bedoo module, and the OCA modules pinned in `repos.yaml`.
+  - **Smoke:** `/web/login` answers. The Peppol guard and binding tests pass. A backup and non-prod restore round-trip yields a new `database.uuid`.
+  - **Network guard:** the Peppol prod endpoint is blocked in CI (`--add-host`).
+- **`release.yml`**, on a tag `v<VERSION>` (e.g. `v20.0.0.1.0`):
+  - check that the tag equals `VERSION` and the `bedoo_base` manifest version.
+  - rerun the full CI.
+  - build the `prod` image and push it to a **private** registry (GHCR) as `bedoo:<VERSION>` plus an immutable digest.
+  - generate an SBOM and the pip-freeze and source-pin list (`repos.yaml` shas, base image digests).
+  - create a GitHub release with notes from `CHANGELOG.md`.
+  - production hosts pull the tagged image (`bedoo upgrade <tag>`) and never build.
+- **Repo hygiene:** branch protection on `main` (CI green), Dependabot or Renovate only for GitHub Actions versions, and a weekly scheduled CI run to catch upstream breakage of the pinned sources.
 
 ### Design principles
 - **Idempotent setup scripts.** Each `setup/NN-*.sh` can run repeatedly. They run inside the image build, so dev, CI and production get identical environments.
