@@ -24,9 +24,9 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Import of Peppol XML exports from the previous provider (fallback and parallel run), with hard deduplication | 📋 Phase 3b |
-| Accounting | OCA reports ported to 20.0: Belgian P&L, balance sheet, VAT return with Intervat XML, client listing, GL, trial balance, assets, reconciliation | 📋 Phase 2 |
-| Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 📋 Phase 3 |
-| Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 📋 Phase 3 |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing. 405 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback and cross-source dedup | 🚧 modules installed (Ponto, CODA with in-source dedup); cross-source dedup 📋 Phase 3 |
+| Banking | Supplier payments: SEPA pain.001 export and Ponto payment initiation | 🚧 payment orders + SEPA pain.001 ✅; Ponto initiation 📋 Phase 3 |
 | AI | External MCP server on the JSON-2 API: read-only by default, write access switchable with an expiry | 📋 Phase 4 |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
@@ -109,7 +109,7 @@ bin/bedoo sources                # fetch pinned Odoo + OCA sources into src/
 bin/bedoo dev up                 # start PostgreSQL + Odoo → http://127.0.0.1:8069
 bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart, demo data loaded after it)
 bin/bedoo db init bedoo_test
-bin/bedoo test bedoo_base bedoo_test
+bin/bedoo test all bedoo_test         # bedoo_base + the OCA stack (config/test-modules.txt)
 ```
 
 Lint locally with `pre-commit run --all-files`. CI needs the repository secret `BEDOO_DENYLIST` (one term per line). Without it, the neutrality check only warns on pull requests and fails on `main` and on release tags.

@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ## [Unreleased]
 
 ### Added
+- **Phase 2: the OCA accounting stack on Odoo 20**, installed through `bedoo_base` (version 20.0.0.2.0). It comes from our forks (`20.0-bedoo`): upstream 20.0 migration PRs merged, plus our own ports and fixes.
+  - Reconciliation UI: `account_reconcile_oca`.
+  - Bank feeds: Ponto (`account_statement_import_online_ponto`) and CODA (`account_statement_import_coda`, our port).
+  - Reports: `account_financial_report` (general ledger, trial balance, aged balance, open items, VAT report).
+  - Assets: `account_asset_management`.
+  - Supplier payments: payment orders with SEPA credit transfer (pain.001).
+  - Belgian VAT: the VAT return (`mis_builder`, `l10n_be_mis_reports`) with Intervat XML (`l10n_be_mis_reports_xml`, our port), and the client and intra-EU listings (`l10n_be_vat_reports`, our port).
+- Accounting administrators get "Show Full Accounting Features", which the OCA menus require on Community.
+- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 405 tests.
 - Phase 2 groundwork: forks of 7 OCA repos (account-reconcile, bank-statement-import, account-financial-reporting, account-financial-tools, bank-payment, l10n-belgium, reporting-engine) under bedoo's GitHub owner.
   - Each fork has an integration branch `20.0-bedoo`, pinned in `repos.yaml` as `${BEDOO_FORKS_URL}/<repo>.git`.
   - `bedoo config` derives `BEDOO_FORKS_URL` from the git remote `origin`, and `gitaggregate` runs with `--expand-env`. The owner never appears in the repo.
@@ -70,6 +79,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - pre-commit configuration (ruff, ruff-format, xml/yaml/whitespace checks, shellcheck), with ruff settings in `pyproject.toml` and `.shellcheckrc`.
 
 ### Fixed
+- `l10n_be_mis_reports`: the VAT return evaluated every grid to 0. It still looked up the signed tax tags (`+03`, `-03`) that Odoo has not created since 18.0.
+- The demo data of `account_peppol` no longer fails on every update of a demo database. `bedoo_base` now owns its `account_peppol.edi.mode` parameter under the demo record's xml id. After demo data loads, `bedoo db init --demo` restores the `test` mode.
+- `bedoo test` runs with auto-reload off (`--dev=`), so edits elsewhere no longer restart a test run.
 - `setup/00-system.sh`: the wkhtmltopdf check no longer pipes into `grep -q`, which could fail under pipefail.
 - `bedoo db init` loads the localized chart of accounts explicitly (`_guess_chart_template` for the company country, so `be_comp` for BE) and refuses to finish with Odoo's generic chart.
   - Odoo 20 defers its automatic chart loading to a hook on the registry object, and that hook was lost when the same run rebuilt the registry to uninstall OdooBot.

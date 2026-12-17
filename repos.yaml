@@ -36,12 +36,12 @@
   defaults:
     depth: 1
   remotes:
-    origin: https://github.com/OCA/mis-builder.git
+    origin: ${BEDOO_FORKS_URL}/mis-builder.git
   merges:
-    - origin 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+    - origin 88a7285bc39f5346b54b9c2e06ec94b6a2469e6a
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 70560de5b61f9dd56cf9dc5b64c041c1c117935a
+    - test "$$(git rev-parse HEAD)" = 88a7285bc39f5346b54b9c2e06ec94b6a2469e6a
 
 ./oca/server-ux:
   defaults:
@@ -60,10 +60,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/reporting-engine.git
   merges:
-    - origin 945204c0e1efeb1d06138fd10ab61aa661284bf4
+    - origin 523696c3f73630c2394f5acf92978616359125a3
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 945204c0e1efeb1d06138fd10ab61aa661284bf4
+    - test "$$(git rev-parse HEAD)" = 523696c3f73630c2394f5acf92978616359125a3
 
 ./oca/account-reconcile:
   defaults:
@@ -71,10 +71,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/account-reconcile.git
   merges:
-    - origin d8b8e4724de8396bede6b0a7f14235fdf04649a5
+    - origin 1c651ebbdf9b965b5c09cc456fc413566fe836aa
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = d8b8e4724de8396bede6b0a7f14235fdf04649a5
+    - test "$$(git rev-parse HEAD)" = 1c651ebbdf9b965b5c09cc456fc413566fe836aa
 
 ./oca/bank-statement-import:
   defaults:
@@ -82,10 +82,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/bank-statement-import.git
   merges:
-    - origin 728ed5a1d6d050ded868c14bfdcac6e68eef14c4
+    - origin a0d5472acc3c5ac0e3364121426b2fbb2f600cef
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 728ed5a1d6d050ded868c14bfdcac6e68eef14c4
+    - test "$$(git rev-parse HEAD)" = a0d5472acc3c5ac0e3364121426b2fbb2f600cef
 
 ./oca/account-financial-reporting:
   defaults:
@@ -93,10 +93,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/account-financial-reporting.git
   merges:
-    - origin f8f25b2ad59940ac487eb89869109164e40416ff
+    - origin 04dc7ad2f788d40143df6c704bb37c0c86e86fc5
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = f8f25b2ad59940ac487eb89869109164e40416ff
+    - test "$$(git rev-parse HEAD)" = 04dc7ad2f788d40143df6c704bb37c0c86e86fc5
 
 ./oca/account-financial-tools:
   defaults:
@@ -104,10 +104,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/account-financial-tools.git
   merges:
-    - origin 99a21ac8a2f30fe590ba59d61e812dd499d1ce9d
+    - origin 410ee9b290e640e53dde2eb8cbf27ccbbed357e4
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = 99a21ac8a2f30fe590ba59d61e812dd499d1ce9d
+    - test "$$(git rev-parse HEAD)" = 410ee9b290e640e53dde2eb8cbf27ccbbed357e4
 
 ./oca/bank-payment:
   defaults:
@@ -115,10 +115,10 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/bank-payment.git
   merges:
-    - origin fa3ae676d18ad65be035a7a8c11b0058857d35f1
+    - origin 6f3503712212259209387d8041f8cb84688eb780
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = fa3ae676d18ad65be035a7a8c11b0058857d35f1
+    - test "$$(git rev-parse HEAD)" = 6f3503712212259209387d8041f8cb84688eb780
 
 ./oca/l10n-belgium:
   defaults:
@@ -126,7 +126,7 @@
   remotes:
     origin: ${BEDOO_FORKS_URL}/l10n-belgium.git
   merges:
-    - origin e8191ef9ac505f4a822b30c1419c644745be6af1
+    - origin 155c3df9fd4e42e7da77b0f4d6a2e51e3e036d22
   target: bedoo
   shell_command_after:
-    - test "$$(git rev-parse HEAD)" = e8191ef9ac505f4a822b30c1419c644745be6af1
+    - test "$$(git rev-parse HEAD)" = 155c3df9fd4e42e7da77b0f4d6a2e51e3e036d22

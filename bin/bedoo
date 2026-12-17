@@ -25,7 +25,8 @@ Odoo
   odoo <args...>                one-off odoo-bin with run/odoo.conf, e.g.
                                   bedoo odoo -d bedoo_test -u bedoo_base --stop-after-init
                                   bedoo odoo db list
-  test <module> [db]            run a module's tests (install or update it); db default bedoo_test
+  test <mod>[,<mod>...] [db]    run modules' tests (install or update them); db default bedoo_test
+  test all [db]                 the modules in config/test-modules.txt (what CI runs)
   db init <db> [--demo] [--country CC] [--lang xx_XX]
                                 create <db> (main company country, default BE) and install
                                 bedoo_base; demo data only with --demo
@@ -191,19 +192,30 @@ cmd_psql() {
 
 cmd_test() {
     load_env
-    local module="${1:-}" db="${2:-bedoo_test}" state flag
-    [[ -n "$module" ]] || die "usage: bedoo test <module> [db]"
-    [[ "$module" =~ ^[a-z0-9_]+$ ]] || die "invalid module name: '$module'"
+    local modules="${1:-}" db="${2:-bedoo_test}" m state install=() update=() tags=()
+    [[ -n "$modules" ]] || die "usage: bedoo test <module>[,<module>...]|all [db]"
+    if [[ "$modules" == "all" ]]; then
+        modules="$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$BEDOO_ROOT/config/test-modules.txt" | tr -d ' \t' | paste -sd,)"
+    fi
     valid_db_name "$db"
     db_exists "$db" || die "database $db does not exist; create it with 'bedoo db init $db'"
-    state="$(db_query "$db" "SELECT state FROM ir_module_module WHERE name = '$module'")"
-    flag="-i"; [[ "$state" == "installed" ]] && flag="-u"
+    IFS=, read -r -a mods <<<"$modules"
+    for m in "${mods[@]}"; do
+        [[ "$m" =~ ^[a-z0-9_]+$ ]] || die "invalid module name: '$m'"
+        state="$(db_query "$db" "SELECT state FROM ir_module_module WHERE name = '$m'")"
+        if [[ "$state" == "installed" ]]; then update+=("$m"); else install+=("$m"); fi
+        tags+=("/$m")
+    done
+    local flags=()
+    (( ${#install[@]} )) && flags+=(-i "$(IFS=,; echo "${install[*]}")")
+    (( ${#update[@]} )) && flags+=(-u "$(IFS=,; echo "${update[*]}")")
     # Own HTTP port: HttpCase tests start a server, and 8069 may be taken by bedoo-dev-odoo.
     # BEDOO_TEST_HTTP_PORT lets several test runs share the pod (gevent port = http port + 3).
+    # --dev= turns dev_mode (auto-reload) off: an edit elsewhere must not restart the run.
     local port="${BEDOO_TEST_HTTP_PORT:-8070}"
     [[ "$port" =~ ^[0-9]+$ ]] || die "BEDOO_TEST_HTTP_PORT must be a number"
-    odoo_bin -d "$db" "$flag" "$module" --test-enable --test-tags "/$module" \
-        --stop-after-init --http-port "$port" --gevent-port "$((port + 3))"
+    odoo_bin -d "$db" "${flags[@]}" --test-enable --test-tags "$(IFS=,; echo "${tags[*]}")" \
+        --stop-after-init --dev= --http-port "$port" --gevent-port "$((port + 3))"
 }
 
 cmd_db() {
@@ -264,6 +276,8 @@ PY
                 odoo_shell_stdin "$db" <<'PY'
 from odoo.modules.loading import force_demo
 force_demo(env)
+# Demo data sets account_peppol.edi.mode to 'demo'; restore the server's mode.
+env['bedoo.maintenance']._enforce_peppol_mode()
 env.cr.commit()
 PY
                 info "demo data loaded"

@@ -10,6 +10,9 @@ from ..tools import bedoo_config
 from .account_edi_proxy_user import BINDING_PARAM
 from .ir_config_parameter import PEPPOL_MODE_PARAM
 
+# xml id of account_peppol's demo record for PEPPOL_MODE_PARAM (see _claim_peppol_demo_xmlid).
+PEPPOL_DEMO_XMLID = 'account_peppol.default_account_peppol_edi_mode'
+
 _logger = logging.getLogger(__name__)
 
 BANK_CREDENTIAL_FIELD_RE = re.compile(r'(password|passphrase|secret|token|key|username|login|api_base)')
@@ -68,7 +71,31 @@ class BedooMaintenance(models.AbstractModel):
         old = self.env['ir.config_parameter'].sudo().set_str(PEPPOL_MODE_PARAM, mode)
         if old != mode:
             _logger.info("bedoo: %s set to %r (was %r)", PEPPOL_MODE_PARAM, mode, old)
+        self._claim_peppol_demo_xmlid()
         return mode
+
+    def _claim_peppol_demo_xmlid(self):
+        """Give our parameter the xml id of account_peppol's demo record.
+
+        account_peppol's demo data creates ``account_peppol.edi.mode`` (noupdate) under
+        PEPPOL_DEMO_XMLID. Since bedoo_base has already created that key, the insert hits
+        the unique constraint and Odoo drops the module's demo data on every update.
+        With the xml id in place the loader finds the record instead. noupdate xml ids
+        are never removed by module updates, so this is harmless without demo data.
+        """
+        param = self.env['ir.config_parameter'].sudo().search([('key', '=', PEPPOL_MODE_PARAM)], limit=1)
+        module, name = PEPPOL_DEMO_XMLID.split('.')
+        IMD = self.env['ir.model.data'].sudo()
+        if param and not IMD.search_count([('module', '=', module), ('name', '=', name)]):
+            IMD.create(
+                {
+                    'module': module,
+                    'name': name,
+                    'model': 'ir.config_parameter',
+                    'res_id': param.id,
+                    'noupdate': True,
+                }
+            )
 
     @api.model
     def purge_peppol_identity(self):

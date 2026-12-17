@@ -104,14 +104,14 @@ jobs:
           exit 1
       - name: Create the test database
         run: bin/bedoo db init "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/db-init.log
-      - name: Test bedoo_base
+      - name: Test bedoo_base and the OCA stack (config/test-modules.txt)
         run: |
           # Odoo exits non-zero when tests fail; the log checks also catch errors
           # outside test cases and a run that executed no tests at all.
-          bin/bedoo test bedoo_base "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/test-bedoo_base.log
-          grep -E '0 failed, 0 error\(s\) of [1-9][0-9]* tests' ci-logs/test-bedoo_base.log \
+          bin/bedoo test all "$BEDOO_TEST_DB" 2>&1 | tee ci-logs/test-modules.log
+          grep -E '0 failed, 0 error\(s\) of [1-9][0-9]* tests' ci-logs/test-modules.log \
             || { echo "::error::test summary missing or not clean"; exit 1; }
-          if grep -E '^[0-9-]+ [0-9:,]+ [0-9]+ (ERROR|CRITICAL) ' ci-logs/test-bedoo_base.log; then
+          if grep -E '^[0-9-]+ [0-9:,]+ [0-9]+ (ERROR|CRITICAL) ' ci-logs/test-modules.log; then
             echo "::error::ERROR/CRITICAL lines in the test log"
             exit 1
           fi

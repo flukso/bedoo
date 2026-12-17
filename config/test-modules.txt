@@ -1,0 +1,21 @@
+# Modules whose tests `bedoo test all` and CI run together, on a fresh `bedoo db init` DB.
+# bedoo's own modules first, then every OCA module bedoo_base depends on (plus the
+# base modules of those stacks). One module per line; '#' starts a comment.
+bedoo_base
+account_statement_base
+account_reconcile_oca
+account_statement_import_file
+account_statement_import_online
+account_statement_import_online_ponto
+account_statement_import_coda
+account_financial_report
+account_asset_management
+account_payment_mode
+account_payment_order
+account_banking_pain_base
+account_banking_sepa_credit_transfer
+mis_builder
+l10n_be_mis_reports
+l10n_be_mis_reports_xml
+l10n_be_vat_reports
+report_xml

@@ -159,7 +159,7 @@ Port in dependency order. Start from the existing 19.0 and 20.0 PRs where one ex
 | 1 | `account_reconcile_model_oca`, `account_reconcile_oca` | Community has no reconciliation UI; daily bank processing needs it |
 | 2 | `account_statement_import_coda` (l10n-belgium) and `account_statement_import_online_ponto` (bank-statement-import) | Bank feed for any Ponto-connected bank: Ponto as the primary source, CODA as the always-available fallback. A 19.0 PR exists for CODA; `account_statement_import_online` is already on 20.0. |
 | 3 | ~~`l10n_be_partner_identification`~~ | Dropped: Odoo 20 core covers KBO numbers (`additional_identifiers`) |
-| 4 | `l10n_be_mis_reports` (finish the 20.0 PR) and `l10n_be_mis_reports_xml` | Quarterly VAT return and its Intervat XML export |
+| 4 | `mis_builder` (20.0 PR #842), `l10n_be_mis_reports` (20.0 PR #290 + VAT grid fix) and `l10n_be_mis_reports_xml` | Quarterly VAT return and its Intervat XML export |
 | 5 | `l10n_be_vat_reports` | Annual client listing and intra-EU listing |
 | 6 | `account_financial_report` | GL, trial balance, aged receivables and payables |
 | 7 | `account_asset_management` | Depreciation models |
@@ -175,13 +175,40 @@ Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay
   - `account_financial_report` #1584
   - `account_asset_management` #2408
   - `account_payment_mode` #1635, `account_payment_order` #1636, `account_banking_pain_base` #1638, `account_banking_sepa_credit_transfer` #1675
-- `l10n_be_mis_reports` is already on 20.0, and `account_statement_import_{base,file,online}` are too.
+- `account_statement_import_{base,file,online}` are already on 20.0. *Correction:* `l10n_be_mis_reports` and `mis_builder` are present on OCA 20.0 but marked `installable: False`. They come from the 20.0 PRs #290 (l10n-belgium) and #842 (mis-builder), so mis-builder is forked too.
 - Our own ports:
   - `account_statement_import_coda`, from 19.0 PR #299. Its dependency `pycoda` imports as `coda`.
   - `l10n_be_mis_reports_xml`, from 19.0 PR #294, together with `report_xml` from reporting-engine 19.0.
   - `l10n_be_vat_reports`, from 18.0.
 - `l10n_be_partner_identification` is **dropped**: Odoo 20 core stores the KBO number itself (`res.partner.additional_identifiers`, `BE_EN`), which `bedoo_base` already uses.
 - All of this lands in forks under bedoo's owner, branch `20.0-bedoo` (see docs/conventions.md, "OCA forks"). Item 9 (Intrastat) stays conditional.
+
+**Phase 2 status, 2026-12-17: done, with items 1 to 8 in `bedoo_base` 20.0.0.2.0.**
+- 405 tests pass together on a fresh BE database (`bedoo test all`, also in CI). Each agent also ran functional checks:
+  - CODA imported twice creates no duplicates.
+  - SEPA pain.001.001.03 validates against its schema.
+  - Trial balance and aged balance render as HTML, PDF and xlsx.
+  - An asset depreciates and posts.
+  - VAT grids come out right, and the Intervat VAT XML and the client and intra-EU listings are produced.
+- Our own fixes on top of upstream:
+  - `l10n_be_mis_reports`: every VAT grid was 0, because it used signed tax tags that no longer exist. Probably also broken upstream on 18.0 and 19.0; not reported upstream.
+  - `account_reconcile_oca`: 4 fixes.
+  - `account_asset_management`: 3 fixes.
+  - SEPA: a field-visibility fix.
+  - `mis_builder`: a test made independent of user groups.
+- Open follow-ups:
+  - *Accountant review* of the VAT return, the listings and the chart before relying on them.
+  - The Intervat and listing XML are **not schema-validated**: the module's XSDs import two Intervat files it doesn't ship. Get them from the FPS Finance site and add a test.
+  - Belgian structured communication (`+++…+++`) goes into SEPA `Ustrd`, not `Strd/CdtrRefInf`. Planned as a small module in Phase 3.
+  - `account_asset_management`:
+    - A credit note on an asset bill creates a negative asset.
+    - Bills posted in bulk, from the dashboard or by the cron create no asset.
+    - Open upstream.
+  - `account_reconcile_oca`: the kanban card doesn't refresh after unreconcile.
+  - `account_financial_report`: upstream wants the 19.0 views refactor (#1589) folded in.
+  - The browser tours (9 in `account_financial_report`) and the reconcile JS tests don't run: there is no Chrome in the image.
+  - Company data: pain.001.001.09 needs the company address, and some banks may want the KBO number as the SEPA initiating-party id. Both go in the company config.
+  - When OCA merges these PRs, rebuild `20.0-bedoo` from OCA 20.0 plus our remaining commits, rather than merging on top.
 
 **NBB annual accounts.** No OCA module generates the NBB/CBSO XBRL filing. The plan has two steps:
 - Phase 2: `l10n_be_mis_reports` provides the legal P&L and balance sheet layouts. Filing goes through the NBB web application, either by us or by the accountant.
