@@ -1,0 +1,304 @@
+# bedoo: plan for Odoo 20 Community with Belgian localisation
+
+Status: draft v0.2, 2026-12-17 (v0.2: Debian 13 containers for dev and prod)
+Scope: invoicing and accounting first. Stock, CRM/leads, quotations, sales orders and projects come later.
+
+---
+
+## 0. Facts checked on 2026-12-17 that shape this plan
+
+| Topic | Finding | Consequence |
+|---|---|---|
+| Odoo 20 runtime | `odoo/release.py` on 20.0: Python **3.12–3.14**, PostgreSQL **≥ 16** | This box runs Debian **12.15**, with Python 3.11 and PostgreSQL 15. Neither meets the minimum. **Decision: dev and production both run in Debian 13 (trixie) containers** (Python 3.13, PG 17). The host only needs podman. |
+| Container runtime on this host | Rootless podman 4.3.1, storage driver **vfs**, cgroups v2, no podman-compose, no quadlet (needs ≥ 4.4) | Use `podman pod` driven by `bin/bedoo`, with no compose dependency. Switch the storage driver to `fuse-overlayfs`, because vfs copies every layer in full and is slow and disk-hungry. |
+| `l10n_be` | In Community 20.0 | Install as is. |
+| Peppol | `account_peppol` (Odoo's certified access point and SMP, through IAP) and `account_edi_ubl_cii` are in Community 20.0. `account_peppol` **auto-installs** with `account_edi_ubl_cii` for BE companies. Modes are `prod` (`peppol.api.odoo.com`), `test` (`peppol.test.odoo.com`, Peppol test network) and `demo` (mocked). **If nothing is configured, `_get_peppol_edi_mode()` falls back to `prod`.** | **Decision: move to Odoo's access point and SMP over time.** Every instance runs in **test** unless it is explicitly the production server. Only the final production server switches to `prod`, and that switch is the Peppol migration away from Billtobox (Phase 3b). `bedoo_base` enforces this with a guard. |
+| Purchase | `purchase` (depends only on `account`) and `purchase_edi_ubl_bis3` are in Community 20.0 | Scope at the start is **outgoing purchase orders only**: create, confirm and send POs to suppliers, then match vendor bills to them. No `purchase_stock` (no receipts) until stock-keeping is added. No porting needed. |
+| CODA, reconciliation widget, assets, financial reports | **Not** in Community: `l10n_be_coda`, `account_reports`, `account_asset` and `account_accountant` are Enterprise-only | Use the OCA equivalents. |
+| MCP | Community 20.0 has **no** MCP or `ai` addon. The MCP features in the Odoo 20 marketing are Enterprise-only (the `ai` app, which uses IAP credits). | Use OCA `ai_oca_mcp` (19.0), or an external MCP server on Odoo's JSON-2 API. |
+| OCA `l10n-belgium` 20.0 branch | Contains only `companyweb_*` and `l10n_be_mis_reports`. Open PRs: `l10n_be_mis_reports` to 20.0. On 19.0: `account_statement_import_coda`, `l10n_be_mis_reports_xml`, `l10n_be_partner_identification`, `l10n_be_intrastat_product`. | Build on the open PRs and finish the port to 20.0. |
+
+### OCA module availability (18.0 → 20.0)
+
+| Need | OCA module (repo) | On 18.0 | On 20.0 |
+|---|---|---|---|
+| Belgian P&L, balance sheet, VAT return (MIS) | `l10n_be_mis_reports` (l10n-belgium) | ✅ | ✅ (PR open for fixes) |
+| VAT return XML export (Intervat) | `l10n_be_mis_reports_xml` (l10n-belgium) | ✅ | ❌, 19.0 PR open |
+| Annual client listing and intra-EU listing | `l10n_be_vat_reports` (l10n-belgium) | ✅ | ❌ |
+| KBO/BCE number | `l10n_be_partner_identification` (l10n-belgium) | ✅ | ❌, 19.0 PR open |
+| CODA import | `account_statement_import_coda` (l10n-belgium) | ✅ | ❌, 19.0 PR open |
+| File import framework | `account_statement_import_file` (bank-statement-import) | ✅ | ✅ |
+| Ponto (PSD2) bank feed | `account_statement_import_online_ponto` (bank-statement-import) | ✅ | ❌ (base `_online` is ✅) |
+| Bank reconciliation UI | `account_reconcile_oca`, `account_reconcile_model_oca` (account-reconcile) | ✅ | ❌ (only `account_statement_base`) |
+| Depreciation / assets | `account_asset_management` (account-financial-tools) | ✅ | ❌ |
+| GL, trial balance, aged balances | `account_financial_report` (account-financial-reporting) | ✅ | ❌ |
+| SEPA payment files (pain.001) | `account_payment_order`, `account_banking_sepa_credit_transfer` (bank-payment) | ✅ | ❌ (branch empty) |
+| MIS engine and dependencies | `mis_builder`, `date_range`, `report_xlsx` | ✅ | ✅ |
+| MCP | `ai_oca_mcp` (ai) | – | 19.0 only |
+
+**Bottom line:** the porting work is not only in `l10n-belgium`. The modules that matter most for daily work are the reconciliation widget, assets, payment orders and financial reports, and they live in other OCA repos. They are a prerequisite for everything else.
+
+---
+
+## 1. Architecture of the `bedoo` repository
+
+```
+bedoo/
+├── VERSION                     # bedoo internal version, e.g. 20.0.1.0.0
+├── CHANGELOG.md
+├── bin/bedoo                   # one CLI on the host: dev build|up|down|logs|shell|psql|odoo|test,
+│                               #   sources, backup|restore, upgrade
+├── .env.example                # ports, DB password, image tag (copied to .env, which is git-ignored)
+├── .bedoo-denylist             # git-ignored: company-identifying terms checked by the pre-commit hook and CI
+├── setup/
+│   ├── host-podman.sh          # once per dev host: checks podman/subuid/fuse-overlayfs, writes storage.conf (overlay)
+│   ├── 00-system.sh            # runs INSIDE the image build: apt deps, fonts, locales, postgresql-client-17, wkhtmltopdf
+│   ├── 10-python.sh            # runs INSIDE the image build: venv /opt/bedoo/venv with Odoo + OCA requirements
+│   ├── 30-sources.sh           # git-aggregator: fetch Odoo + OCA + forks at pinned refs into src/
+│   └── 40-config.sh            # renders config/odoo.conf.tmpl
+├── repos.yaml                  # git-aggregator spec: odoo 20.0 @sha, OCA repos @sha, own forks/PR merges
+├── requirements.txt            # extra python deps of OCA modules, pinned
+├── config/company/             # git-ignored except example.conf / example.yaml (company-specific overlay and master data)
+├── config/odoo.conf.tmpl       # addons_path, dbfilter, workers, proxy_mode, list_db=False,
+│                               #   [bedoo] role / peppol_mode (absent = test; only prod sets prod)
+│                               #   [bedoo] instance_id (unique per server, generated once, never copied)
+├── addons/                     # bedoo's own modules
+│   ├── bedoo_base/             # meta-module: depends on everything we deploy. Its version = bedoo version
+│   │   └── migrations/20.0.x.y.z/{pre,post}-migrate.py   # internal data migrations
+│   └── bedoo_be_*/             # own extensions (e.g. NBB filing helper, Van Breda specifics)
+├── container/
+│   ├── Containerfile           # FROM debian:trixie-slim@sha256:…; stage "dev" (sources bind-mounted),
+│   │                           #   stage "prod" (src/ + addons/ baked in)
+│   ├── pod-dev.sh              # podman pod logic behind `bedoo dev …`
+│   └── quadlet/                # production units (.pod/.container/.volume) for podman ≥ 4.4 on Debian 13 hosts
+└── .github/workflows/          # pre-commit (OCA style), tests on a throw-away DB, image build
+```
+
+### Runtime: Debian 13 containers everywhere
+- **One image, two stages.** The `dev` stage holds the OS, Python 3.13 and the venv. `src/` (Odoo + OCA) and `addons/` are bind-mounted from the host, so edits are live (`dev_mode=reload,xml`). The `prod` stage copies the same trees in at the pinned refs.
+- **PostgreSQL** runs in its own container: the official `postgres:17-trixie` image, pinned by digest, with data in a named volume.
+- **Dev pod `bedoo-dev`:** `bedoo-db` and `bedoo-odoo` share a network namespace (`db_host=localhost`). Ports `127.0.0.1:8069`, `8072` (longpolling/websocket) and `5678` (debugpy). Named volumes `bedoo-pgdata` and `bedoo-filestore`. `--add-host peppol.api.odoo.com:0.0.0.0` blocks Odoo's Peppol prod endpoint at network level. Odoo runs with `--userns=keep-id`, so files in the bind mounts keep the developer's uid.
+- **Host prerequisites:** podman, rootless (subuid/subgid), fuse-overlayfs and git. Nothing Odoo-specific is installed on the host.
+
+### Company-neutral repository
+The repo and everything it generates (images, modules, data files, docs, CI output) are **company-neutral**. No company name, VAT/KBO number, IBAN, Peppol ID, Ponto or Banqup credential, host name or e-mail address appears in committed files.
+- **Company-specific config lives in git-ignored files.** It can sit inside the working tree but is never committed:
+  - `config/company/<name>.conf`: an Odoo-style ini overlay merged into `odoo.conf` by `setup/40-config.sh`. It holds `bedoo_*` server options and `dbfilter`.
+  - `config/company/<name>.yaml`: company master data used by a first-run setup command (`bedoo company apply <name>`). That data is the legal name, VAT/KBO numbers, address, bank journals and IBANs, Peppol participant IDs, and document layout and logo paths. Secrets are referenced, never stored inline.
+  - `.gitignore` contains `config/company/*` with the exceptions `!config/company/example.conf` and `!config/company/example.yaml`. Those two are committed templates with placeholder values (`Example BV`, `BE0123456789`).
+- **The image never contains company config.** Company files are bind-mounted (dev) or delivered as a podman secret or volume (prod), so one image serves any company.
+- **Module data is generic.** `bedoo_*` modules ship no company records. Company data enters only at runtime through `bedoo company apply` or the UI.
+- **Guard rail:** a pre-commit hook and a CI step grep the staged diff and build outputs against a **local, git-ignored denylist** (`.bedoo-denylist`, one term per line, such as company names, VAT numbers and domains). The list itself is never committed, since it would leak what it protects. CI gets the list from a secret.
+
+### Design principles
+- **Idempotent setup scripts.** Each `setup/NN-*.sh` can run repeatedly. They run inside the image build, so dev, CI and production get identical environments.
+- **Everything pinned.** The Odoo commit, every OCA repo commit and the Python packages are pinned. A bedoo release is a git tag, and the tag fully determines what is deployed.
+- **Ported modules live in our own forks**, as branches `20.0-mig-<module>`. `repos.yaml` pins those branches. **Nothing is pushed or proposed upstream to OCA automatically.** Submitting a port as an OCA PR is a separate, explicit decision per module, taken by the operator. If an equivalent port lands upstream on its own, `repos.yaml` can switch to the OCA branch.
+- **One meta-module, `bedoo_base`.** Its `depends` list is the definitive list of installed apps. Adding a feature later (stock, crm, project and so on) means adding a dependency, bumping the version and running `bedoo upgrade`.
+
+### Update and migration flow (`bedoo upgrade <tag>`)
+1. `bedoo backup`: `odoo db dump` (zip with the filestore), timestamped and kept per retention policy. Restores go through `odoo db load` only; see the Peppol identity guard in Phase 3b.
+2. `git checkout <tag>`, then build or pull the image `bedoo:<tag>`. In dev, `bedoo sources` also runs `gitaggregate`.
+3. Run `click-odoo-update` (or `odoo -u bedoo_base --stop-after-init`) in a one-off container of the new image. Odoo runs the `migrations/<version>/` scripts of every module whose version increased, `bedoo_base` included.
+4. Smoke test: log in, render a test invoice, compute the VAT MIS report.
+5. Restart the pod on the new image. If anything failed, `bedoo restore <backup>` and start the previous image tag again.
+
+A **major** upgrade (Odoo 20 → 21) is a separate procedure through OCA **OpenUpgrade**. It is not part of `bedoo upgrade`.
+
+---
+
+## 2. Phases
+
+### Phase 1: dev instance on this machine, in containers (days)
+1. **Host podman storage: switch from vfs to overlay** (`setup/host-podman.sh --reset`). The switch needs `podman system reset`, which deletes everything in the store. On this host that is fine: the existing images are irrelevant and are not kept.
+2. `git init` and create the repo layout above. Contents of the first version (`VERSION` 20.0.0.1.0):
+   - `repos.yaml` pins `odoo/odoo` 20.0 @ `56b728b2`, plus OCA `mis-builder` @ `70560de5`, `server-ux` @ `aaf46cb0`, `reporting-engine` @ `945204c0` and `l10n-belgium` @ `e8191ef9`, all 20.0 as of 2026-12-17. These are fetched now so the MIS dependencies are in place for Phase 2.
+   - Base images: `debian:trixie-slim@sha256:8aa5a7bf…` and `postgres:17-trixie@sha256:2c8b5bd9…`.
+   - Odoo 20's `requirements.txt` already pins Trixie versions (e.g. psycopg2 2.9.10, lxml 5.4.0, gevent 24.11.1), so the venv uses Debian 13's Python 3.13 as is.
+3. `bedoo dev build` builds the image, `bedoo sources` fetches `src/`, and `bedoo dev up` starts the pod.
+4. Create DB `bedoo_dev` (with demo data) and `bedoo_test` (without), then install `bedoo_base`. It pulls in `l10n_be`, `account`, `purchase` and `account_edi_ubl_cii`. `account_peppol` and `purchase_edi_ubl_bis3` auto-install with them. Purchase is limited to outgoing POs, so `purchase_stock` stays out. `bedoo_base` sets `account_peppol.edi.mode = test` and installs the **Peppol prod guard** (see Phase 3b).
+5. Copy `config/company/example.*` to a git-ignored `config/company/<name>.*`, fill it in, and run `bedoo company apply <name>`. It configures the KBO number, VAT number, BE chart of accounts, fiscal positions (BE, intra-EU reverse charge, export outside the EU), document layouts NL/FR/EN.
+6. Register the dev company on the **Peppol test network** (`test` mode, using the test participant ID agreed for dev), then send a UBL BIS 3 invoice between two test companies and receive one back.
+
+**Phase 1 is done when:**
+- the image reports Python 3.13.x and psql 17.
+- `http://127.0.0.1:8069/web/login` answers.
+- `bedoo_base` installs on `bedoo_test` without ERROR lines, and its tests pass.
+- a BE invoice with 21% VAT prints to PDF and exports UBL BIS3 XML.
+- `company._get_peppol_edi_mode()` returns `test`. Forcing `account_peppol.edi.mode = prod` raises the bedoo guard error. Inside the container, `peppol.api.odoo.com` does not resolve.
+- a purchase order can be confirmed and sent to a supplier by email (PDF), and a vendor bill can be created from it.
+- data survives `bedoo dev down` and `up`.
+- `bedoo backup` and `restore` round-trip, and the restored clone has a **new `database.uuid`** and no Peppol proxy users or keys.
+- `podman info` reports the `overlay` storage driver.
+
+### Phase 2: port the OCA stack to 20.0 (weeks, the bulk of the work)
+Port in dependency order. Start from the existing 19.0 and 20.0 PRs where one exists. Run `odoo-module-migrator` for the mechanical part, then fix by hand and write tests.
+
+| # | Module | Why |
+|---|---|---|
+| 1 | `account_reconcile_model_oca`, `account_reconcile_oca` | Community has no reconciliation UI; daily bank processing needs it |
+| 2 | `account_statement_import_coda` (l10n-belgium) and `account_statement_import_online_ponto` (bank-statement-import) | Van Breda bank feed: Ponto as the primary source, CODA as the always-available fallback. A 19.0 PR exists for CODA; `account_statement_import_online` is already on 20.0. |
+| 3 | `l10n_be_partner_identification` | KBO numbers (19.0 PR exists) |
+| 4 | `l10n_be_mis_reports` (finish the 20.0 PR) and `l10n_be_mis_reports_xml` | Quarterly VAT return and its Intervat XML export |
+| 5 | `l10n_be_vat_reports` | Annual client listing and intra-EU listing |
+| 6 | `account_financial_report` | GL, trial balance, aged receivables and payables |
+| 7 | `account_asset_management` | Depreciation models |
+| 8 | `account_payment_order`, `account_banking_pain_base`, `account_banking_sepa_credit_transfer` | Supplier payment batches: a pain.001 file uploaded to Van Breda, and the basis for Ponto payment initiation (Phase 3) |
+| 9 | `l10n_be_intrastat_product` | Only if the company's intra-EU trade crosses the Intrastat thresholds |
+
+Each port needs green tests on 20.0 before it goes into `repos.yaml`. Ports stay in our own forks; upstream submission happens only on explicit request.
+
+**NBB annual accounts.** No OCA module generates the NBB/CBSO XBRL filing. The plan has two steps:
+- Phase 2: `l10n_be_mis_reports` provides the legal P&L and balance sheet layouts. Filing goes through the NBB web application, either by us or by the accountant.
+- Later: an own `bedoo_be_nbb_xbrl` module that exports the micro or abbreviated model as XBRL. Decide this with the accountant, since filing is often done by them anyway.
+
+### Phase 3: Bank Van Breda integration (Ponto primary, CODA always available)
+**Sources** (Van Breda is a Ponto-supported bank; Ponto is run by Isabel Group, has a PSD2 licence and is regulated by the NBB):
+
+| Function | Primary | Fallback (always kept working) |
+|---|---|---|
+| Fetch transactions | OCA `account_statement_import_online_ponto`: Ponto Connect API (`api.myponto.com`), scheduled pull per journal | Manual CODA export from Van Breda, imported with OCA `account_statement_import_coda` (or through Isabel) |
+| Pay suppliers | Payment initiation through Ponto (bulk payments) from a payment order | pain.001 SEPA file from `account_banking_sepa_credit_transfer`, uploaded in Van Breda online banking |
+
+Both fallbacks stay installed, tested and documented in every release. CI runs the CODA import test on every build, so a Ponto outage or a dropped Ponto subscription never blocks bookkeeping.
+
+**Duplicate filtering. Verified in the OCA 18.0 code:**
+- ✅ **Within one source, duplicates are filtered automatically.** Each statement line gets a `unique_import_id`, prefixed with the account number and journal (`account_statement_import_base`), and there is a SQL `unique` constraint on it.
+  - Ponto uses Ponto's transaction ID, so overlapping fetch windows never duplicate.
+  - CODA uses `<coda seq>-<old bal date>-<new bal date>-<bank ref>-<txn ref>-<txn date>`.
+  - Both the file import and the online import skip lines whose ID already exists. Re-importing the same CODA file is therefore harmless.
+- ❌ **Across sources, duplicates are NOT filtered.** The same Van Breda transaction gets a Ponto UUID through Ponto and a CODA-derived ID through CODA. If both are imported for the same period, the line is booked twice.
+- ⚠️ CODA dedup also depends on the CODA sequence number and the balance dates. A bank-*regenerated* file with a different sequence for the same day would not be recognised.
+
+**Own module `bedoo_bank_dedup`** (depends on `account_statement_import_base`):
+1. **One active feed per journal and period.** Each bank journal stores `primary_feed = ponto` plus a *covered-until* date, updated by the Ponto fetch. A CODA import into that journal goes into **compare mode** for every line dated within the Ponto-covered range. Lines outside that range, such as during a Ponto outage, are imported normally.
+2. **Cross-source matcher** for lines in the overlap, matched on journal, amount, IBAN of the counterparty, value or execution date (±2 days) and the normalised communication or structured reference (`+++…+++`), plus end-to-end ID or bank reference where both sources carry one.
+   - Exactly one match: skip, and store the CODA ID as an alias on the existing line, so a later re-import also skips it.
+   - No match: import the line (Ponto missed it).
+   - Ambiguous: create the line in a "possible duplicate" review state, never deleted automatically. The user decides.
+3. **CODA as the control statement.** CODA carries the bank's official opening and closing balances. In compare mode, the CODA balances are checked against the journal's computed balance for that date, and any gap is reported. A monthly CODA import therefore reconciles the Ponto feed against the bank's legal statement.
+4. Tests: an overlapping Ponto and CODA period gives zero duplicates and a matching balance. A Ponto gap filled by CODA imports only the missing lines. Ambiguous cases land in review.
+5. *To verify with real data:* which Ponto attributes (`internalReference`, `endToEndId`, `remittanceInformation`, `valueDate`) Van Breda actually fills, to set the strongest match keys.
+
+**Payment initiation through Ponto.** No OCA module exists, not even on 18.0. Own module `bedoo_ponto_payment` on top of `account_payment_order`:
+- it sends a confirmed payment order to Ponto as a bulk payment.
+- the user then authorises it in Van Breda through Ponto's redirect flow, since PSD2 requires strong customer authentication by a signatory.
+- status polling marks the order as uploaded or done.
+- If Ponto rejects it or is unavailable, the pain.001 file export remains one click away.
+
+*To confirm with Ponto/Van Breda:* bulk payment support for Van Breda accounts through Ponto, and the Ponto plan or cost for payments.
+
+**Setup:** a Ponto organisation account with the Van Breda accounts linked, and Ponto Connect API credentials (client ID and secret) stored in the provider record, never in git. Use the Ponto sandbox for dev and test, and live credentials only on the production server. This follows the same rule as Peppol: a non-prod `bedoo restore` also **purges the Ponto credentials** and deactivates the online providers.
+
+### Phase 3b: Peppol through Odoo's access point (test everywhere, prod only on the production server)
+The company stays on **Billtobox/Banqup** for live Peppol traffic until the production go-live. Odoo's `account_peppol` is the target.
+
+**The rule:** never connect to Odoo's Peppol **prod** endpoint, except from the final production server. The default is always `test`.
+
+**Guard in `bedoo_base`, which is always installed.** It is defence in depth, because Odoo itself defaults to `prod`:
+1. **A server-level switch, not a DB setting.** `odoo.conf` section `[bedoo]`, key `peppol_mode` (written as `bedoo_peppol_mode` below), read by `bedoo_base` with configparser. Odoo logs a warning for unknown keys in `[options]`, which is why the keys live in a separate section; see `docs/conventions.md`. It defaults to `test` when absent. Only the production config template sets `prod`. A database copied to another server therefore never inherits prod.
+2. **Mode override:** `res.company._get_peppol_edi_mode()` returns `test` (or `demo` where explicitly chosen) whenever `bedoo_peppol_mode != prod`. Every connector call and registration derives its URL from this method (`PeppolIAPConnector.__init__`, `_create_connection`, partner lookups).
+3. **Hard stops:**
+   - With `bedoo_peppol_mode != prod`, these raise a `UserError`: creating an `account_edi_proxy_client.user` with `proxy_type` peppol and `edi_mode='prod'`, any `PeppolIAPConnector` whose `base_url` is `https://peppol.api.odoo.com`, and an existing prod proxy user making requests.
+   - At module install and upgrade, `account_peppol.edi.mode` is forced to `test` unless `bedoo_peppol_mode = prod`.
+4. **Network level, dev and CI only:** the dev pod adds `--add-host peppol.api.odoo.com:0.0.0.0`, so a code path that slips past the guard fails instead of reaching prod.
+5. **Peppol identity = `database.uuid`. Clones must never reuse it.**
+   - *Background, verified in the 20.0 source:* `account_peppol` and `account_edi_proxy_client` send `database.uuid` as the identity of the Peppol connection (`_get_iap_params`, `_create_connection`, the auth controller). The connection's private key and refresh token are stored in the DB (`certificate.key`, `account_edi_proxy_client_user`).
+   - *How clones keep the uuid:* Odoo only generates a new uuid on `odoo db duplicate` and on `odoo db load` in its default copy mode (`ir.config_parameter.init(force=True)`). A plain `pg_restore` or `createdb -T` keeps it, and so does `odoo db load --move`. **`odoo neutralize` does not change the uuid either.** A clone made any other way would present itself to Odoo's access point as the production database.
+   - **Layer A, tooling: backup and restore go through Odoo's own path only.** `bedoo backup` = `odoo db dump` (zip with filestore). `bedoo restore` = `odoo db load`, never raw `pg_restore`:
+     - **Non-prod restore** (default, any server without `bedoo_peppol_mode = prod`): `odoo db load --neutralize`, in copy mode, which gives a **new uuid** and a new `database.secret`. Then, before the server starts:
+       - **purge the Peppol identity:** delete all Peppol-type `account_edi_proxy_client_user` rows and their `certificate.key` records, and run `_reset_peppol_configuration()` on every company, which clears the migration key and sets the state to `not_registered`.
+       - force `account_peppol.edi.mode = test`.
+       - **purge bank credentials:** clear the Ponto client ID and secret and the tokens on every online bank statement provider, and deactivate the providers. Neutralize already stops the crons.
+       - log the old and new uuid.
+     - **Prod restore** (disaster recovery on the production server only): `odoo db load --move`, which keeps the uuid so the Peppol connection survives. It is refused unless `bedoo_peppol_mode = prod` **and** the instance binding below matches.
+   - **Layer B, runtime binding, which also catches clones made outside the tooling:**
+     - Every server gets a unique `bedoo_instance_id` (`[bedoo] instance_id` in `odoo.conf`), generated once per host or container deployment by `setup/40-config.sh`, never copied, and kept in `.env`.
+     - When a Peppol connection is created, `bedoo_base` stores the binding `bedoo.peppol_binding = {database.uuid, bedoo_instance_id, edi_mode}` in the DB.
+     - Before **every** Peppol proxy request (an override of `account_edi_proxy_client.user._make_request` and of `PeppolIAPConnector`) and in the Peppol crons, the stored binding is compared with the live `database.uuid` plus the `bedoo_instance_id` from `odoo.conf`.
+     - On a mismatch, the request is **refused**. The Peppol crons skip with an error log, and a banner in Settings says "This database is a clone of a Peppol-registered instance; its Peppol identity belongs to `<instance>`".
+     - The only way out is an explicit `bedoo peppol purge-identity`, which runs the same purge as above. There is deliberately no "adopt" button; re-binding on prod happens only through a prod restore.
+   - This applies in **test** mode too: two dev clones sharing a test registration would steal each other's test traffic.
+6. **Tests:**
+   - each guard point raises without `bedoo_peppol_mode = prod`, and the default resolves to `test`.
+   - with a changed `database.uuid` or `bedoo_instance_id`, every Peppol request and cron is blocked.
+   - `bedoo restore` (non-prod) yields a new uuid and no Peppol proxy users or keys.
+
+**Transition and fallback: Peppol XML exports from Billtobox.** Until the cut-over, Billtobox stays the live access point. Billtobox exports invoices as **Peppol BIS 3 (UBL) XML** files, and bedoo imports them. The current system and bedoo can then run **in parallel** on the same invoices, with no Peppol registration in Odoo.
+- **Purchase invoices** received in Billtobox → a Peppol XML export → **draft vendor bills** in bedoo (partner matched on VAT/KBO, embedded PDF attached).
+- **Sales invoices** sent from Billtobox or the current system → a Peppol XML export → customer invoices in a separate journal, **"Sales – Billtobox import"**. That journal keeps the **original invoice number**, so bedoo's own sales sequence is never touched or gapped.
+- *Odoo base, verified in the 20.0 source:* `account_edi_ubl_cii` imports UBL into both sales and purchase journals, deciding invoice or credit note from the document. Odoo's own duplicate check (`duplicated_ref_ids`) is only a **warning** on vendor bills with the same partner and reference, not a block.
+
+**Own module `bedoo_invoice_xml_import`:**
+1. **Bulk import:** upload many XML files or a zip of a Billtobox export. Each file goes to the right journal (sales or purchase) based on whether the company is the supplier or the customer in the UBL. The original XML stays attached.
+2. **Hard deduplication across every invoice source:** a document key is computed from the UBL. The key is the direction, the supplier endpoint or VAT number, `cbc:ID`, `cbc:IssueDate` and the document type (invoice or credit note). It is stored on the move, under a unique constraint per company.
+   - The same key is computed for invoices received through `account_peppol` after the cut-over.
+   - Overlapping exports, re-imports, or an invoice that arrives through both Billtobox and Odoo's access point around the migration date are therefore **skipped**, never booked twice.
+3. **Import report:** imported, skipped as a duplicate (with a link to the existing move) and failed (with the reason).
+4. **Optional automation:** Billtobox's export connectors (SFTP, or e-mail with UBL Peppol BIS 3.0) can deliver into a folder polled by a cron, or into a journal e-mail alias. Manual upload always works.
+5. **Tests:** a sample Billtobox export imports correctly, and importing it a second time creates nothing new.
+
+**Roles of the parallel run:**
+- **Before the cut-over:** the current system remains the **legal book of record**, so VAT returns and annual accounts come from it. bedoo is a **shadow ledger**, checked quarterly (VAT totals, open receivables and payables, bank balances) until the figures match.
+- **After the cut-over:** bedoo becomes the book of record, and Odoo's access point carries Peppol traffic. XML file import stays installed as the **permanent invoice fallback**. If the access point is unreachable, or the migration has to be rolled back to Billtobox, invoices still enter bedoo from exported Peppol XML files. Outgoing invoices can likewise be exported as UBL and sent through another channel.
+
+**Testing before go-live (test mode):** register on the Peppol test network, send invoices to and receive them from a second test company, check delivery statuses, import received UBL as draft vendor bills, and check partner Peppol lookups (test SML `acc.edelivery`).
+
+**Cut-over: the Peppol migration, performed once, on the production server only:**
+1. Ask Billtobox/Banqup for a **migration key** for every participant ID of the company (`0208:<KBO>`, and `9925:BE<VAT>` if registered).
+2. Deploy production with `bedoo_peppol_mode = prod` in its `odoo.conf`. This is the only place it is ever set.
+3. In Settings > Accounting > Peppol, enter the migration key and register. Odoo's SMP takes over the participant.
+4. Check with an SMP/Peppol directory lookup that the participant now resolves to Odoo's access point. Then send a first real invoice and receive one.
+5. Keep the Billtobox account read-only for stragglers and for the legal archive of earlier invoices (retention).
+6. **Rollback:** request a migration key from Odoo (Settings > Peppol) and re-register with Billtobox/Banqup.
+
+### Phase 4: MCP (optional, after the accounting is stable)
+Community 20 ships **no** MCP server. Verified in the 20.0 source @ `56b728b2`: the only MCP trace is the placeholder text `e.g. "Odoo MCP"` in the API-key dialog. Odoo's own MCP is in the Enterprise `ai` app and uses IAP credits.
+
+**Approach.** An external MCP server (a small Python service in this repo, `mcp/`, running in its own container in the pod) talks to Odoo's JSON-2 API at `/json/2/…`. That API comes from the auto-installed `rpc` module and is documented in-app by `api_doc`. Nothing changes in Odoo's core.
+
+**Read-only is the default. Write access can be switched on and off.** Two layers must both allow a write:
+
+| Layer | Read-only (default, always on) | Write (opt-in) |
+|---|---|---|
+| Odoo user | `mcp_ro`: groups `account.group_account_readonly`, plus read access to purchase | `mcp_rw`: groups `account.group_account_invoice` and `purchase.group_purchase_user`, widened only by explicit decision. **Archived (inactive) by default.** |
+| API key | Read-only key (`ro_…_oak`). Odoo 20 runs every request made with such a key in a **read-only PostgreSQL transaction** (`odoo/service/model.py`, `odoo/http/requestlib.py`). This is a hard guarantee that holds even if the user's groups would allow writing. | Read/write key (`…_oak`), always with an **expiration date** (default 7 days) |
+| MCP server | Exposes only read tools (search, read, read_group, reports) | Registers write tools (create, write, action methods such as confirming a PO) **only** when it is started with the `rw` profile and a valid read/write key. A per-model allowlist lives in `mcp/config.yaml`. |
+
+Switching write access with `bin/bedoo mcp …`:
+- `bedoo mcp status` shows which profile is active, the key expiry dates and whether `mcp_rw` is active.
+- `bedoo mcp enable-write [--days N] [--models account.move,purchase.order]` unarchives `mcp_rw`, issues a read/write key with an expiry, and restarts the MCP container with the `rw` profile.
+- `bedoo mcp disable-write` archives `mcp_rw`, which **invalidates its keys immediately**: Odoo's key check requires an active user. It then deletes the keys and restarts the MCP container in `ro`.
+
+Guard-rails:
+- Every write is attributed to `mcp_rw` in the chatter and tracking, so it stays auditable.
+- Accounting lock dates and the restrict mode on posted entries still apply.
+- The groups and ACLs come from a small module `bedoo_mcp`, versioned like everything else. It is not part of `bedoo_base` until Phase 4 is accepted.
+- *Alternative, not chosen for now:* port OCA `ai_oca_mcp` (19.0) to run the MCP server inside Odoo.
+
+### Phase 5: production and go-live
+- Production runs the `prod` stage of the same image on Debian 13 hosts, under podman 5 and quadlet units (`container/quadlet/`), so systemd manages the pod. nginx or Caddy sits in front for TLS. Odoo runs with `proxy_mode`, `list_db=False`, `dbfilter` and multi-worker mode.
+- Images are built in CI from a git tag and pushed to a private registry. Hosts pull a tag and never build.
+- Backups: nightly `pg_dump` plus the filestore, stored off-site. Belgian law requires keeping accounting records for 7 years and VAT documents for 10 years, and the backups must cover that.
+- Data takeover:
+  - opening balances and open receivables and payables come from the current system.
+  - invoices of the parallel period come in from Billtobox Peppol XML exports (`bedoo_invoice_xml_import`).
+  - at least one full VAT quarter runs as a shadow ledger and is reconciled against the current system.
+  - the accountant signs off before bedoo becomes the book of record.
+- **Peppol migration** happens on the production server only, following the cut-over procedure in Phase 3b.
+
+### Later
+Activate the Community apps for stock, CRM, sales and quotations, and projects one at a time. Each becomes a dependency of `bedoo_base`, a version bump and a migration script where needed.
+
+---
+
+## 3. Risks and open questions
+
+1. **Peppol migration from Billtobox/Banqup.** A participant ID can be registered on only one SMP at a time. The move needs a **migration key from Billtobox/Banqup**, entered in Odoo before prod registration; otherwise registration fails, or worse, incoming invoices get split between the two providers during the gap. To clarify with Billtobox/Banqup in advance: how to request the key, how long it is valid, which IDs the company is registered under (`0208` KBO and/or `9925` VAT), and how long the Billtobox account stays readable afterwards (archive, retention).
+2. **Porting effort is the critical path.** It covers about 15 modules across 6 OCA repos. Some upstream ports may land during that time, so check upstream before starting each one.
+3. **Odoo Peppol terms for Community.** Odoo's docs state that Peppol registration is free on Community, through IAP. Re-check the terms before go-live. Note that a database can only be connected through IAP while it can reach Odoo's servers.
+4. ~~Target host~~: **decided**. Debian 13 containers for dev and production, and the host needs only podman. Dev hosts still on Debian 12 (podman 4.3) work, but have no quadlet.
+5. **GitHub org for the forks** (e.g. `<org>/l10n-belgium`), and which ports, if any, the operator later decides to offer upstream to OCA. The default is none: nothing goes upstream automatically.
+6. **Role of the accountant:** NBB filing, VAT return filing, and review of the chart of accounts and fiscal positions.
+7. **OSS / B2C EU sales:** if the company sells to consumers in other EU countries, OSS VAT handling must be added.
+8. **wkhtmltopdf on trixie.** Odoo 20 still uses wkhtmltopdf as its default PDF engine. The patched-qt build (0.12.6.1-3) only has a *bookworm* `.deb`. The first try is installing that build on trixie. If that fails, fall back to Debian's own `wkhtmltopdf`, which uses unpatched qt and breaks headers and footers on invoices. The outcome gets recorded here.

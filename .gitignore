@@ -1,0 +1,18 @@
+# fetched sources (git-aggregator)
+/src/
+# rendered runtime config, local env, backups
+/run/
+/.env
+/backups/
+# company-specific configuration: only the example templates are committed
+/config/company/*
+!/config/company/example.conf
+!/config/company/example.yaml
+# local denylist of company-identifying terms (never commit)
+/.bedoo-denylist
+# python / editor noise
+__pycache__/
+*.py[co]
+.venv/
+.idea/
+.vscode/
