@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # System packages for Odoo 20 on Debian 13 (trixie). Runs inside the image build as root.
-#   setup/00-system.sh               runtime packages, locales, wkhtmltopdf
+#   setup/00-system.sh               runtime packages, locales, wkhtmltopdf (no git, no curl:
+#                                    curl only fetches wkhtmltopdf and is purged afterwards)
 #   setup/00-system.sh --build-deps  compilers and -dev headers, only for building the venv
 #                                    (the image's build stage; the runtime stages never get them)
-#   setup/00-system.sh --browser     headless Chromium for Odoo's browser tests (HOOT, tours,
-#                                    clickbot); only the dev stage, never prod
+#   setup/00-system.sh --dev         git (for `bedoo sources`) and headless Chromium for Odoo's
+#                                    browser tests (HOOT, tours, clickbot); only the dev stage,
+#                                    never prod
 # Idempotent: safe to re-run.
 set -euo pipefail
 
@@ -31,22 +33,23 @@ if [[ "$mode" == "--build-deps" ]]; then
     rm -rf /var/lib/apt/lists/*
     exit 0
 fi
-if [[ "$mode" == "--browser" ]]; then
+if [[ "$mode" == "--dev" ]]; then
+    # git: git-aggregator (`bedoo sources`) runs in the dev image.
     # Debian's headless-only Chromium build (~200 MB smaller than `chromium`). Odoo does not
     # look for this name on PATH, so the dev image sets ODOO_BROWSER_BIN to it.
-    apt_install chromium-headless-shell
+    apt_install git chromium-headless-shell
     chromium-headless-shell --version
     apt-get clean
     rm -rf /var/lib/apt/lists/*
     exit 0
 fi
-[[ "$mode" == "runtime" ]] || { echo "usage: $0 [--build-deps|--browser]" >&2; exit 2; }
+[[ "$mode" == "runtime" ]] || { echo "usage: $0 [--build-deps|--dev]" >&2; exit 2; }
 
 # Runtime basics, client tools, fonts and locales.
 # libpq5, libldap2 and libsasl2-2 are what the compiled psycopg2 and python-ldap
 # extensions link against (checked with ldd); all other wheels bundle their libraries.
 apt_install \
-    ca-certificates curl git gettext-base locales tzdata \
+    ca-certificates gettext-base locales tzdata \
     python3 \
     postgresql-client-17 \
     libpq5 libldap2 libsasl2-2 \
@@ -68,6 +71,8 @@ install_wkhtmltox() {
     local tmp deb
     tmp="$(mktemp -d)"
     deb="${tmp}/wkhtmltox.deb"
+    # curl is only needed for this download; it is purged below, so the runtime has none.
+    apt_install curl
     curl -fsSL -o "${deb}" "${WKHTMLTOX_URL}" || { rm -rf "${tmp}"; return 1; }
     if ! echo "${WKHTMLTOX_SHA256}  ${deb}" | sha256sum -c --quiet -; then
         echo "ERROR: wkhtmltox .deb checksum mismatch" >&2
@@ -95,6 +100,12 @@ else
     }
 fi
 wkhtmltopdf --version
+
+# The runtime image ships neither curl nor git (curl was only the wkhtmltopdf download).
+apt-get purge -y --auto-remove curl
+hash -r  # bash remembers curl's path from the download above
+! command -v curl >/dev/null || { echo "ERROR: curl still installed" >&2; exit 1; }
+! command -v git >/dev/null || { echo "ERROR: git installed in the runtime image" >&2; exit 1; }
 
 apt-get clean
 rm -rf /var/lib/apt/lists/*

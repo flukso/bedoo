@@ -6,7 +6,7 @@
 
 The repository is **company-neutral**. Everything specific to one company (master data, bank accounts, Peppol IDs, credentials) lives in git-ignored files under `config/company/`, so the same code and images serve any company.
 
-> Status: **Phase 1 in progress.** The dev environment, container image, `bedoo_base` and Peppol safety guards are working. GitHub CI and releases are next. See [PLAN.md](PLAN.md) for the full roadmap.
+> Status: **first release, 20.0.0.4.0.** Phases 1–3c are done: platform, OCA accounting stack, banking, Peppol XML import and backend UI. Phase 4 (MCP) is built and tested but not yet installed by `bedoo_base`. Phase 5 (production deployment) is next. See [PLAN.md](PLAN.md) for the full roadmap.
 
 ## Features
 
@@ -17,19 +17,19 @@ The repository is **company-neutral**. Everything specific to one company (maste
 | Platform | Pinned sources: Odoo and OCA repos at exact commits through git-aggregator | ✅ |
 | Platform | `bin/bedoo` CLI: dev pod, DB init, tests, backup and restore, upgrade, company setup | ✅ |
 | Platform | Internal versioning and migrations: `bedoo upgrade` backs up, then updates only the changed addons (module `migrations/` run); refuses downgrades, stale images and sources off their pins | ✅ |
-| Platform | GitHub CI (lint, company-neutrality check, build, tests, smoke) and tagged releases (GHCR image, SBOM, pins) | ✅ CI green; first release pending |
+| Platform | GitHub CI (lint, company-neutrality check, build, tests, smoke) and tagged releases (GHCR image, SBOM, pins) | ✅ |
 | Accounting | Belgian localisation `l10n_be` (`be_comp` chart of accounts, taxes, fiscal positions); invoice PDF and Peppol BIS 3 UBL export | ✅ |
 | Purchasing | Outgoing purchase orders (`purchase`; no receipts until stock is added), PO to vendor bill | ✅ |
 | Platform | OdooBot (`mail_bot`) disabled: uninstalled on every install and update of `bedoo_base` | ✅ |
-| Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (registration: 📋) |
+| Peppol | Odoo access point (`account_peppol`), **test mode by default**. Prod is only possible on the production server | ✅ guards (test-network registration 🚧, waiting for SMP activation) |
 | Peppol | Clone protection: the Peppol identity is bound to `database.uuid`, the database name and the server instance | ✅ |
 | Peppol | Bulk import of Peppol BIS 3 XML files or zips (`bedoo_invoice_xml_import`): sales keep their original number in "Sales – imported", purchases become draft bills, import report; hard per-company deduplication on every UBL path (upload, e-mail, Peppol reception) | ✅ Phase 3b (folder polling optional) |
-| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs. 511 tests in CI | ✅ Phase 2 (accountant review 📋) |
+| Accounting | OCA stack on 20.0 (our forks): reconciliation UI, GL/trial balance/aged balance/open items/VAT report (HTML, PDF, xlsx), assets, Belgian VAT return (MIS) with Intervat XML, client listing and intra-EU listing, validated against the official Intervat XSDs, all tested in CI | ✅ Phase 2 (accountant review 📋) |
 | Banking | Ponto (PSD2) transaction feed for any Ponto-connected bank, with CODA import as a permanent fallback; cross-source deduplication with a review queue and CODA balance control (`bedoo_bank_dedup`) | ✅ Phase 3 (to tune with real bank data) |
-| Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox check pending) |
+| Banking | Supplier payments: SEPA pain.001 export with the Belgian structured communication (`bedoo_sepa_be_structured`), and Ponto bulk payments signed at the bank (`bedoo_ponto_payment`), with guards against paying twice | ✅ Phase 3 (Ponto sandbox verified; check with a real bank pending) |
 | UI | OCA `web_responsive` (our fork of OCA/web): full-screen app menu with menu search, sticky list headers and footers, mobile layout, per-user menu settings | ✅ Phase 3c (JS unit tests, clickbot and manual check pending) |
 | UI | Environment ribbon from the server's `[bedoo] role`: green "DEV (db)", orange "TEST (db)", none on prod; follows the server, not the database, so a restored copy is marked at once | ✅ Phase 3c |
-| AI | MCP server inside Odoo (OCA `ai_tool`, `ai_tool_read`, `ai_oca_mcp`, our fork + `bedoo_mcp`): generic read tools, read-only by default (every read-only call runs in a read-only database transaction), keys and OAuth connections only for the `mcp_ro`/`mcp_rw` users, write access switched by `bedoo mcp enable-write`/`disable-write` with an expiry, a model allowlist and approval of every write; credentials purged on clones | 🚧 Phase 4 (built and tested; not yet installed by `bedoo_base`) |
+| AI | MCP server inside Odoo (OCA `ai_tool`, `ai_tool_read`, `ai_oca_mcp` + `bedoo_mcp`): read-only by default, enforced by a read-only database transaction; write access only on request, with an expiry, a model allowlist and approval of every write (see [Architecture](#architecture)) | 🚧 Phase 4 (built and tested; not yet installed by `bedoo_base`) |
 
 Legend: ✅ done · 🚧 in progress · 📋 planned
 
@@ -52,7 +52,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **One image, two stages.** `dev` bind-mounts the sources for live editing. `prod` bakes the pinned sources and `addons/` in. Production runs the same image under podman with quadlet units on Debian 13 hosts.
+- **One image, two runtime stages** (built from `system → build → build-dev`). `dev` bind-mounts the sources for live editing. `prod` bakes the pinned sources and `addons/` in. Production will run the same image under podman with quadlet units on Debian 13 hosts (Phase 5).
 - **Configuration.** `config/odoo.conf.tmpl` and `.env` are rendered into `run/odoo.conf`, with the git-ignored `config/company/<name>.conf` merged on top. bedoo's own settings live in a `[bedoo]` section: `role`, `instance_id` and `peppol_mode`.
 - **`bedoo_base`** is the meta-module. Its `depends` list defines what is installed, and its version is the bedoo release. It also contains:
   - the **Peppol prod guard**: every instance runs in `test` unless it is configured as `role = prod` and `peppol_mode = prod`.
@@ -63,7 +63,8 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
   - every tool call of a read-only key or OAuth connection runs on its own **read-only PostgreSQL transaction** (`registry.cursor(readonly=True)`), and the request's cursor is read-only while the tool runs, so no tool can write, whatever it declares or whoever its user is; the call log is written afterwards, on the read/write cursor;
   - keys and OAuth connections belong to two service users only: `mcp_ro` (accounting read-only, purchase orders readable) and `mcp_rw` (invoicing, purchase user; archived unless write access is on). An OAuth connection acts as `mcp_ro` for the person who approved it;
   - write tools act only on the models of an allowlist, through an `rw` key of `mcp_rw` that expires within 30 days, and every write waits for the person's approval;
-  - `bin/bedoo mcp` switches write access on and off; a non-prod restore deletes every MCP credential.
+  - `bin/bedoo mcp` switches write access on and off; a non-prod restore deletes every MCP credential;
+  - on the dev pod, which serves several databases, an MCP client must send `X-Odoo-Database: <db>` (see [docs/conventions.md](docs/conventions.md#mcp-bedoo_mcp-phase-4)).
 - **Backups and restores** go through Odoo's own `db dump` and `db load`. A non-prod restore always gets a **new `database.uuid`** and has its Peppol and bank credentials (and, with `bedoo_mcp`, every MCP key, OAuth client, code and connection) purged. An older dump is first upgraded to the checkout's version; if any step fails, the restored database is dropped.
 
 ## Repository structure
@@ -71,10 +72,10 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 ```
 bin/bedoo                  host CLI (dev pod, sources, config, DB, tests, backup/restore, upgrade, lock, company apply, mcp)
 container/
-  Containerfile            image: base → dev → prod (debian:trixie-slim, pinned digest)
+  Containerfile            image: system → build → build-dev → dev / prod (debian:trixie-slim, pinned digest)
   pod-dev.sh               podman pod functions used by bin/bedoo
 setup/
-  00-system.sh             image build: system packages, locales, fonts, wkhtmltopdf, psql 17; --browser: headless Chromium (dev image only)
+  00-system.sh             image build: system packages, locales, fonts, wkhtmltopdf, psql 17 (no git or curl); --dev: git and headless Chromium (dev image only)
   10-python.sh             image build: venv + pinned Python requirements
   30-sources.sh            fetch pinned Odoo/OCA sources (git-aggregator) into src/
   40-config.sh             render run/odoo.conf from template + .env + company overlay
@@ -118,7 +119,7 @@ Git-ignored at runtime: `src/` (fetched sources), `run/` (rendered config), `.en
 
 ## Quick start (development)
 
-Requirements on the host: rootless podman (≥ 4) with overlay storage (`setup/host-podman.sh` checks this), git and python3.
+Requirements on the host: rootless podman (≥ 4) with overlay storage (`setup/host-podman.sh` checks this), git, python3 and openssl.
 
 ```sh
 bin/bedoo hooks install          # pre-commit company-neutrality check
@@ -126,13 +127,14 @@ bin/bedoo config                 # creates .env (secrets, instance id) and run/o
 bin/bedoo dev build              # build localhost/bedoo:dev
 bin/bedoo sources                # fetch pinned Odoo + OCA sources into src/
 bin/bedoo dev up                 # start PostgreSQL + Odoo → http://127.0.0.1:8069
-bin/bedoo db init bedoo_dev --demo  # dev login admin / admin; --country defaults to BE (be_comp chart, demo data loaded after it)
+bin/bedoo db init bedoo_dev --demo  # with demo data; log in at http://127.0.0.1:8069 as admin / admin
+                                    # (--country defaults to BE: be_comp chart of accounts)
 bin/bedoo db init bedoo_test
 bin/bedoo test all bedoo_test         # bedoo_base + the OCA stack (config/test-modules.txt)
 tests/cli/test_upgrade.sh            # bedoo upgrade / lock regression checks on a scratch database
 ```
 
-Lint locally with `pre-commit run --all-files`. CI needs the repository secret `BEDOO_DENYLIST` (one term per line). Without it, the neutrality check only warns on pull requests and fails on `main` and on release tags.
+`bin/bedoo help` lists every command. Lint locally with `pre-commit run --all-files`. CI needs the repository secret `BEDOO_DENYLIST` (one term per line). Without it, the neutrality check only warns on pull requests and fails on `main` and on release tags.
 
 Upgrading a database after `git pull`:
 

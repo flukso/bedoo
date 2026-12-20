@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [20.0.0.4.0] - 2026-12-20
+
+First tagged release. The earlier version numbers mentioned below (20.0.0.1.0 to 20.0.0.3.0) were internal milestones, not releases.
+
 ### Added
 - **Phase 4: MCP inside Odoo**, module `bedoo_mcp` (20.0.1.0.0; not a dependency of `bedoo_base` yet, so not installed by `db init` or `upgrade`):
   - every tool call of a read-only key or OAuth connection runs on its own read-only PostgreSQL transaction, and the request's cursor is read-only while the tool runs: no tool can write through it, whether it declares nothing, claims to read, uses `sudo()`, raw SQL or the request's environment. Read-only credentials also get a read-only AI scope, which hides write tools. The call log is still written, for refused and failed calls too;
@@ -17,7 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - `after_nonprod_restore` (so `bedoo restore` of a copy) deletes every MCP key, OAuth client, code, connection and pending approval, gives the servers new URLs and closes write access;
   - tests through the real `/mcp` route, among them the write attempts a read-only key must not get through; `config/test-modules.txt` runs `bedoo_mcp`, `ai_tool`, `ai_tool_read` and `ai_oca_mcp`, and excludes the upstream `ai_oca_mcp` tests that create keys for other users, which `bedoo_mcp` refuses by design.
 - OCA `ai_tool_read` (generic read tools `list_models`, `get_fields`, `search_read`, with a per-field "AI Read Forbidden" flag) ported to Odoo 20 in our fork of OCA/ai from OCA 18.0, with the search hardening of OCA/ai#174 (no domain or order on a hidden field); the tools declare that they only read.
-- OCA `ai_tool` and `ai_oca_mcp` (current 19.0, with OAuth 2.1, AI scopes, rate limit, network allowlist and hashed keys) ported to Odoo 20 in our fork of OCA/ai and pinned in `repos.yaml`, with two fixes: a failed tool's pending writes were committed, and a non-object request body was accepted. Not installed yet: `bedoo_mcp` (Phase 4) comes first.
+- OCA `ai_tool` and `ai_oca_mcp` (current 19.0, with OAuth 2.1, AI scopes, rate limit, network allowlist and hashed keys) ported to Odoo 20 in our fork of OCA/ai and pinned in `repos.yaml`, with two fixes: a failed tool's pending writes were committed, and a non-object request body was accepted. Installed together with `bedoo_mcp`, which is not yet a dependency of `bedoo_base`.
 - **Phase 3c: backend UI** (bedoo 20.0.0.4.0), installed through `bedoo_base`:
   - OCA `web_responsive` from our fork of OCA/web (`20.0-bedoo` = OCA 20.0 + two 19.0 SCSS fixes for the app menu in standalone/PWA mode): full-screen app menu with menu search, sticky list headers and footers, mobile layout. User preference defaults stay upstream's (canonical search, "milk" theme, no redirect to the app menu).
   - OCA `web_environment_ribbon`, driven by the server's `[bedoo] role` at every page load: green "DEV (db)" on dev, orange "TEST (db)" on test, no ribbon on prod. The module's `ribbon.*` parameters are ignored; the database name is HTML-escaped.
@@ -39,7 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - Supplier payments: payment orders with SEPA credit transfer (pain.001).
   - Belgian VAT: the VAT return (`mis_builder`, `l10n_be_mis_reports`) with Intervat XML (`l10n_be_mis_reports_xml`, our port), and the client and intra-EU listings (`l10n_be_vat_reports`, our port).
 - Accounting administrators get "Show Full Accounting Features", which the OCA menus require on Community.
-- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`: 500 tests.
+- `bedoo test` takes a comma-separated module list, or `all` for `config/test-modules.txt`. CI runs `all`.
 - Regression tests for the checks done by hand, in `bedoo_base` (tagged `bedoo`, each on its own Belgian company with the `be_comp` chart):
   - invoicing: the database chart, BE VAT grids, the invoice PDF, Peppol BIS 3 UBL export, purchase order to vendor bill;
   - bank: auto and manual reconciliation, CODA import and re-import refusal, Ponto setup and pull against a stubbed API (no network), deduplication;
@@ -76,7 +80,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
   - `repos.yaml` and `setup/30-sources.sh`: Odoo 20.0 and the OCA repos (mis-builder, server-ux, reporting-engine, l10n-belgium), shallowly pinned at exact commits.
   - `setup/40-config.sh`: generates `.env` secrets and the per-server instance id, and renders `run/odoo.conf` with the `[bedoo]` section and the company overlay. Refuses `peppol_mode = prod` unless `role = prod`.
   - `setup/host-podman.sh`: one-time check of the dev host's podman setup.
-- Container image (`container/Containerfile`, stages `base`, `dev`, `prod`):
+- Container image (`container/Containerfile`, stages `system`, `build`, `build-dev`, `dev`, `prod`):
   - Base is Debian 13 slim, pinned by digest, with Python 3.13 in `/opt/bedoo/venv`, the PostgreSQL 17 client, and locales en_US, nl_BE and fr_BE.
   - wkhtmltopdf 0.12.6.1 (patched qt), verified by sha256.
   - Non-root user `odoo` (uid 1000).
@@ -95,7 +99,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Company-neutral repository:
   - Git-ignored `config/company/` with committed `example.conf` and `example.yaml` templates.
   - Git-ignored `.bedoo-denylist`, enforced by `tools/check-denylist.sh` and the `.githooks/pre-commit` hook.
-
 - GitHub Actions CI (`.github/workflows/ci.yml`), on push to main, pull requests, manual runs and weekly:
   - pre-commit lint.
   - company-neutrality check against the `BEDOO_DENYLIST` repository secret, mandatory on main and on release tags.
@@ -109,6 +112,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - Dependabot for GitHub Actions versions.
 - pre-commit configuration (ruff, ruff-format, xml/yaml/whitespace checks, shellcheck), with ruff settings in `pyproject.toml` and `.shellcheckrc`.
 
+### Changed
+- The runtime and prod images no longer contain `git` or `curl`. curl is installed only to download wkhtmltopdf and is purged in the same layer; `setup/00-system.sh` fails if either is left. `git` is installed only in the dev stage, by `setup/00-system.sh --dev` (which replaces `--browser` and also installs the test browser), because `bedoo sources` runs git-aggregator there.
+- The image has a separate build stage: compilers and `-dev` headers are installed only there, and the `dev` and `prod` images copy the finished environment. Runtime libraries are `libpq5`, `libldap2` and `libsasl2-2`, checked with `ldd`.
+- The image sets `PYTHONPATH=/opt/bedoo/src/odoo`, so click-odoo tools can import Odoo.
+- GitHub Actions bumped by Dependabot: `actions/checkout` v7, `actions/setup-python` v7, `actions/cache` v6, `actions/upload-artifact` v7.
+- The dev pod maps the host user to the image's `odoo` user (`--userns=keep-id:uid=1000,gid=1000`), so hosts and CI runners whose uid is not 1000 work.
+- `bedoo_base` Python code is formatted with ruff-format, with no functional change.
+- The `bedoo_base` tests use unique company names, so they also pass on a database where a company has already been applied.
+- `bedoo db init` creates the database with `odoo db init --country BE` (default; `--country` and `--lang` are options) before installing `bedoo_base`, so the company gets the l10n_be `be_comp` chart instead of Odoo's generic chart. Test and prod roles get a generated admin password.
+- The Ponto bank feed is bank-agnostic: it works with any bank Ponto connects to, and no bank is hard-coded.
+
 ### Fixed
 - App menu (`web_responsive`): a click on an app icon navigated twice (the link and its handler). Leaving a changed form that cannot be saved (e.g. a new journal from the Invoicing dashboard's "New") then switched the navbar to the other app while the form stayed. OCA's 18.0 fix (#3654) is carried over in our OCA/web fork; a tour checks it.
 - Customer invoices without a payment mode lost the company IBAN (none on the PDF, no `PayeeFinancialAccount` in the Peppol UBL): OCA `account_payment_mode` clears the bank account unless "Keep Bank Account Without Payment Mode" is set. `bedoo_base` now turns it on for every company (default for new companies, on install, and in the 20.0.0.3.0 migration). This also accounted for the failures of Odoo's own `account_edi_ubl_cii` tests on the bedoo stack.
@@ -120,13 +134,3 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `bedoo db init` loads the localized chart of accounts explicitly (`_guess_chart_template` for the company country, so `be_comp` for BE) and refuses to finish with Odoo's generic chart.
   - Odoo 20 defers its automatic chart loading to a hook on the registry object, and that hook was lost when the same run rebuilt the registry to uninstall OdooBot.
   - With `--demo`, demo data is loaded only after the chart (`odoo.modules.loading.force_demo`), because `account`'s demo XML otherwise installs the generic chart first.
-
-### Changed
-- The image has a separate build stage: compilers and `-dev` headers are installed only there, and the `dev` and `prod` images copy the finished environment. The dev image dropped from 1074 MB to 762 MB. Runtime libraries are `libpq5`, `libldap2` and `libsasl2-2`, checked with `ldd`.
-- The image sets `PYTHONPATH=/opt/bedoo/src/odoo`, so click-odoo tools can import Odoo.
-- GitHub Actions bumped by Dependabot: `actions/checkout` v7, `actions/setup-python` v7, `actions/cache` v6, `actions/upload-artifact` v7.
-- The dev pod maps the host user to the image's `odoo` user (`--userns=keep-id:uid=1000,gid=1000`), so hosts and CI runners whose uid is not 1000 work.
-- `bedoo_base` Python code is formatted with ruff-format, with no functional change.
-- The `bedoo_base` tests use unique company names, so they also pass on a database where a company has already been applied.
-- `bedoo db init` creates the database with `odoo db init --country BE` (default; `--country` and `--lang` are options) before installing `bedoo_base`, so the company gets the l10n_be `be_comp` chart instead of Odoo's generic chart. Test and prod roles get a generated admin password.
-- The Ponto bank feed is bank-agnostic: it works with any bank Ponto connects to, and no bank is hard-coded.
