@@ -52,7 +52,7 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- **One image, two runtime stages** (built from `system → build → build-dev`). `dev` bind-mounts the sources for live editing. `prod` bakes the pinned sources and `addons/` in. Production will run the same image under podman with quadlet units on Debian 13 hosts (Phase 5).
+- **One image, two runtime stages** (built from `system → build → build-dev`). `dev` bind-mounts the sources for live editing. `prod` bakes the pinned sources and `addons/` in, with only the Dutch, French and German translations (English is built in). Production will run the same image under podman with quadlet units on Debian 13 hosts (Phase 5).
 - **Configuration.** `config/odoo.conf.tmpl` and `.env` are rendered into `run/odoo.conf`, with the git-ignored `config/company/<name>.conf` merged on top. bedoo's own settings live in a `[bedoo]` section: `role`, `instance_id` and `peppol_mode`.
 - **`bedoo_base`** is the meta-module. Its `depends` list defines what is installed, and its version is the bedoo release. It also contains:
   - the **Peppol prod guard**: every instance runs in `test` unless it is configured as `role = prod` and `peppol_mode = prod`.
@@ -72,12 +72,13 @@ Legend: ✅ done · 🚧 in progress · 📋 planned
 ```
 bin/bedoo                  host CLI (dev pod, sources, config, DB, tests, backup/restore, upgrade, lock, company apply, mcp)
 container/
-  Containerfile            image: system → build → build-dev → dev / prod (debian:trixie-slim, pinned digest)
+  Containerfile            image: system → build → build-dev → dev / prod-src → prod (debian:trixie-slim, pinned digest)
   pod-dev.sh               podman pod functions used by bin/bedoo
 setup/
   00-system.sh             image build: system packages, locales, fonts, wkhtmltopdf, psql 17 (no git or curl); --dev: git and headless Chromium (dev image only)
   10-python.sh             image build: venv + pinned Python requirements
   30-sources.sh            fetch pinned Odoo/OCA sources (git-aggregator) into src/
+  35-prune-translations.sh prod image build: keep only nl, fr and de translations of src/
   40-config.sh             render run/odoo.conf from template + .env + company overlay
   host-podman.sh           one-time dev-host check: rootless podman with overlay storage
 repos.yaml                 pinned sources: Odoo, OCA repos and our OCA forks (${BEDOO_FORKS_URL}, derived from origin)

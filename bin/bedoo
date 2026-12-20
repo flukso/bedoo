@@ -121,7 +121,7 @@ cmd_dev() {
         build)
             [[ -f "$BEDOO_ROOT/container/Containerfile" ]] || die "container/Containerfile missing"
             podman build --target dev -t "$BEDOO_IMAGE_DEV" \
-                --label "bedoo.inputs=$(image_inputs_hash)" \
+                --build-arg "BEDOO_INPUTS=$(image_inputs_hash)" \
                 -f "$BEDOO_ROOT/container/Containerfile" "$@" "$BEDOO_ROOT"
             ;;
         up)   load_env; pod_up ;;

@@ -1,7 +1,7 @@
 {
     "name": "bedoo base",
     "summary": "bedoo meta-module: installed apps and server-level guards",
-    "version": "20.0.0.4.0",
+    "version": "20.0.0.4.1",
     "category": "Hidden",
     "license": "LGPL-3",
     "author": "bedoo",

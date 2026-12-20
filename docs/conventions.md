@@ -29,6 +29,7 @@ This is the single source of truth for names, paths and interfaces. Every script
 | wkhtmltopdf | 0.12.6.1-3 patched-qt, bookworm amd64 `.deb`, sha256-pinned in `setup/00-system.sh`; it runs on trixie. There is no distro fallback: Debian 13 ships no `wkhtmltopdf`. |
 | Test browser | Debian `chromium-headless-shell` (trixie-security), **dev image only** (`setup/00-system.sh --dev`), found by Odoo through `ODOO_BROWSER_BIN`; plus `websocket-client` (dev-only Python pin). The prod image has no browser. |
 | Image tools | `git` only in the dev image (`setup/00-system.sh --dev`; `bedoo sources` runs git-aggregator there). The `system` stage, and so the prod image, has neither `git` nor `curl`: curl is installed only to fetch the wkhtmltopdf `.deb` and purged in the same layer, and `setup/00-system.sh` fails if either is left. |
+| Translations (prod) | The prod image keeps only the `nl`, `fr` and `de` translations (`<lang>.po`, `<lang>_<REGION>.po`) and the `.pot` templates of every Odoo and OCA module; English is the source language. Set by the build argument `BEDOO_LANGS` (default `nl fr de`) of stage `prod-src`, applied by `setup/35-prune-translations.sh`. Another language can be activated but stays untranslated until the image keeps it. The dev image has all translations (sources bind-mounted). |
 
 ## OCA forks
 - Every OCA repo we port modules in is forked under the same GitHub owner as bedoo. `repos.yaml` refers to it as `${BEDOO_FORKS_URL}/<repo>.git`, and `gitaggregate --expand-env` fills that in. `BEDOO_FORKS_URL` lives in `.env` and is derived from the git remote `origin` by `bedoo config`, in CI too. The owner never appears in a committed file.
@@ -41,12 +42,13 @@ This is the single source of truth for names, paths and interfaces. Every script
 ## Repository layout (host paths, relative to the repo root)
 ```
 bin/bedoo                 host CLI (bash)
-container/Containerfile   image; stages: system -> build -> build-dev -> dev / prod
+container/Containerfile   image; stages: system -> build -> build-dev -> dev; system -> prod-src -> prod
 container/pod-dev.sh      sourced by bin/bedoo: podman pod/container functions for dev
 setup/00-system.sh        runs in image build: apt packages, locales, fonts, wkhtmltopdf, postgresql-client-17;
                           --build-deps: compilers and headers (build stage); --dev: git, headless Chromium (dev stage)
 setup/10-python.sh        runs in image build: venv /opt/bedoo/venv + pip install -r requirements/*.txt
 setup/30-sources.sh       runs INSIDE a container: gitaggregate -c /opt/bedoo/repos.yaml (src bind-mounted)
+setup/35-prune-translations.sh  runs in the prod image build (stage prod-src): deletes the .po files of other languages
 setup/40-config.sh        runs on host: renders run/odoo.conf from config/odoo.conf.tmpl + .env + company overlay
 setup/host-podman.sh      once per dev host: podman/subuid/fuse-overlayfs checks, storage.conf overlay
 repos.yaml                git-aggregator spec -> src/odoo, src/oca/<repo>

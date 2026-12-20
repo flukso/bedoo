@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [20.0.0.4.1] - 2026-12-20
+
+### Changed
+- The prod image ships only the Dutch, French and German translations of Odoo and the OCA modules (English is the source language): a new build stage `prod-src` runs `setup/35-prune-translations.sh` on the pinned sources before they are copied into the image. The sources in the image drop from 1.2 GB to 0.4 GB, and the image from 2.0 GB to 1.2 GB (unpacked). The languages are set by the build argument `BEDOO_LANGS` (default `nl fr de`); another language can still be activated in Odoo but stays untranslated. The dev image keeps all translations.
+
+### Fixed
+- `bedoo dev build` set the image's input hash with `podman build --label`, which does not invalidate the layer cache. After a change that leaves the dev stage untouched (e.g. one to the prod stage only), the cached dev image kept its old hash and `bedoo upgrade` refused it as stale. The hash is now the build argument `BEDOO_INPUTS` of a `LABEL` step at the end of the dev stage, so a new hash rebuilds that step only.
+
 ## [20.0.0.4.0] - 2026-12-20
 
 First tagged release. The earlier version numbers mentioned below (20.0.0.1.0 to 20.0.0.3.0) were internal milestones, not releases.
