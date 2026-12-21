@@ -108,6 +108,9 @@ class IrModel(models.Model):
         with self.env.cr.savepoint():
             record = target.create(values)
             self._bedoo_check_kept(record, values)
+            # Flush as the tool's user (mcp_rw) before the savepoint closes: closing it flushes
+            # through the request's default environment, which has no user (write_uid empty).
+            target.env.flush_all()
         return {'id': record.id}
 
     @aitool(
@@ -131,4 +134,5 @@ class IrModel(models.Model):
         with self.env.cr.savepoint():
             records.write(values)
             self._bedoo_check_kept(records, values)
+            target.env.flush_all()  # as mcp_rw, see _bedoo_mcp_create_record
         return {'ids': records.ids}

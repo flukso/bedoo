@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [20.0.0.4.4] - 2026-12-21
+
+### Fixed
+- MCP `create_record` and `update_record` (20.0.0.4.3) wrote inside a savepoint whose close flushed through the request's default environment, which has no user: an updated record lost its `write_uid` instead of being attributed to `mcp_rw`. The tools now flush as their own user before the savepoint closes. 20.0.0.4.3 failed this test in CI and was never published; this release contains all of its changes.
+
 ## [20.0.0.4.3] - 2026-12-21
 
 ### Fixed
