@@ -65,6 +65,11 @@ _VAT_SCHEMES = {
 # 0208 = Belgian enterprise number (KBO/BCE). It is the VAT number without the "BE" prefix.
 _BE_ENTERPRISE_SCHEME = '0208'
 _BE_NUMBER = re.compile(r'^[01]\d{9}$')
+# Legacy country-qualified schemes (e-FFF / pre-Peppol BIS, still exported by e.g. Billtobox):
+# "BE:VAT", "DE:VAT", ... carry a VAT number; "BE:CBE" carries the Belgian enterprise number.
+# Other legacy schemes ("FR:SIREN", "NL:KVK", ...) stay qualified like any registry.
+_LEGACY_SCHEME = re.compile(r'^([A-Z]{2}):([A-Z]+)$')
+_LEGACY_BE_ENTERPRISE_SCHEME = 'BE:CBE'
 _CLEAN = re.compile(r'[^A-Z0-9]')
 
 
@@ -86,7 +91,15 @@ def canonical_identifier(value, scheme=None):
     clean = _CLEAN.sub('', (value or '').upper())
     if len(clean) < 4:
         return None
-    scheme = (scheme or '').strip()
+    scheme = (scheme or '').strip().upper()
+    if scheme == _LEGACY_BE_ENTERPRISE_SCHEME:
+        scheme = _BE_ENTERPRISE_SCHEME
+    elif (legacy := _LEGACY_SCHEME.match(scheme)) and legacy.group(2) == 'VAT':
+        country = legacy.group(1)
+        # The VAT number normally carries its country prefix already; add it when it does not.
+        if clean[:1].isdigit():
+            clean = f'{country}{clean}'
+        return clean
     if scheme == _BE_ENTERPRISE_SCHEME or (not scheme and _BE_NUMBER.match(clean)):
         return f'BE{clean}' if _BE_NUMBER.match(clean) else clean
     if scheme in _VAT_SCHEMES:

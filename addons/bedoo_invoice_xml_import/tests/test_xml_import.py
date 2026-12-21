@@ -487,8 +487,18 @@ class TestXmlImport(AccountTestInvoicingCommon):
         """
         tree = etree.fromstring(self.p1['xml'])
         self.assertEqual(ubl.document_key(tree, 'in'), f"in|{VAT_SUPPLIER}|{self.p1['name']}|{self.p1['date']}|invoice")
-        for value, scheme in (('0456789133', '0208'), ('BE0456789133', '9925'), ('BE 0456.789.133', None)):
+        for value, scheme in (
+            ('0456789133', '0208'),
+            ('BE0456789133', '9925'),
+            ('BE 0456.789.133', None),
+            # Legacy e-FFF schemes, as exported by Billtobox
+            ('BE0456789133', 'BE:VAT'),
+            ('0456789133', 'BE:VAT'),
+            ('0456789133', 'BE:CBE'),
+        ):
             self.assertEqual(ubl.canonical_identifier(value, scheme), VAT_SUPPLIER)
+        self.assertEqual(ubl.canonical_identifier('DE123456789', 'DE:VAT'), 'DE123456789')
+        self.assertEqual(ubl.canonical_identifier('123456789', 'DE:FOO'), 'DE:FOO:123456789')
         self.assertEqual(ubl.canonical_identifier('5412345000013', '0088'), '0088:5412345000013')
         with self.assertRaisesRegex(ValueError, 'IssueDate'):
             ubl.document_key(etree.fromstring(self._edit(self.p1['xml'], IssueDate='')), 'in')

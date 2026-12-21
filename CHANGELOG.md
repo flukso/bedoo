@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [20.0.0.4.2] - 2026-12-21
+
+### Fixed
+- XML import refused invoices whose parties carry legacy e-FFF identifier schemes (`schemeID="BE:VAT"`, `"BE:CBE"`, `"DE:VAT"`, ...), as exported by Billtobox, with "Not for this company": the scheme was kept as a prefix (`BE:VAT:BE0123456749`), so the company's own VAT number never matched. `XX:VAT` identifiers now normalise to the plain VAT number (the country prefix is added when missing) and `BE:CBE` to the Belgian VAT form, like `0208`; other legacy schemes (`FR:SIREN`, `NL:KVK`, ...) stay qualified.
+
 ## [20.0.0.4.1] - 2026-12-20
 
 ### Changed
