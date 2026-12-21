@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [20.0.0.4.3] - 2026-12-21
+
+### Fixed
+- XML import created Swiss suppliers without their VAT number when the document gives it as a bare UID (`CHE115356067`, as Billtobox does): Odoo's Swiss check requires the `MWST`/`TVA`/`IVA` suffix and dropped the number. The supplier's VAT number from a UBL document now gets the `MWST` suffix when it is a bare Swiss UID.
+- MCP `create_record` and `update_record` could set fields Odoo derives itself, which do not last: `res.partner.is_company`, computed from the VAT number, was recomputed to `false` right after `create_record` reported success with `true`, and a value set by `update_record` lasted only until the next recomputation (e.g. a VAT change). Both tools now refuse computed read-only fields up front, naming them, and for editable computed fields compare what Odoo kept with what they were given and refuse the call (nothing saved) when it differs.
+- XML import refused documents whose supplier carries no VAT number, Peppol endpoint or registration at all ("Cannot identify the document: missing supplier VAT number or endpoint"), such as toll, restaurant and non-EU receipts in Billtobox exports. The deduplication key now falls back to the supplier's name, `NAME:<name>` (upper-cased, without accents and punctuation, e.g. `NAME:VINCIAUTOROUTES`), only when no real identifier exists. The country is left out of the key: such exports often carry a default country (Billtobox puts BE), which a later correction would change. A supplier whose name is spelled differently in another document gets another key, so such a duplicate is not caught.
+
 ## [20.0.0.4.2] - 2026-12-21
 
 ### Fixed

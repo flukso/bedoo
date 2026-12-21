@@ -5,6 +5,7 @@ serve the bulk import and the hook on Odoo's common UBL decoder path.
 """
 
 import re
+import unicodedata
 
 UBL_INVOICE = '{urn:oasis:names:specification:ubl:schema:xsd:Invoice-2}Invoice'
 UBL_CREDIT_NOTE = '{urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2}CreditNote'
@@ -71,6 +72,23 @@ _BE_NUMBER = re.compile(r'^[01]\d{9}$')
 _LEGACY_SCHEME = re.compile(r'^([A-Z]{2}):([A-Z]+)$')
 _LEGACY_BE_ENTERPRISE_SCHEME = 'BE:CBE'
 _CLEAN = re.compile(r'[^A-Z0-9]')
+
+
+_SWISS_UID = re.compile(r'^CHE\d{9}$')
+
+
+def swiss_vat_with_suffix(value):
+    """A Swiss VAT number given as a bare enterprise UID, with the VAT suffix Odoo requires.
+
+    Swiss VAT numbers are the UID plus ``MWST`` (or TVA/IVA/TPV), and Odoo's Swiss check refuses
+    a bare UID such as ``CHE-115.356.067``. Documents that put a bare UID in their VAT field
+    (e.g. Billtobox exports) would lose the number when the supplier is created. Anything else
+    is returned unchanged.
+    """
+    clean = _CLEAN.sub('', (value or '').upper())
+    if _SWISS_UID.match(clean):
+        return f'{clean}MWST'
+    return value
 
 
 def document_type(tree):
@@ -167,11 +185,33 @@ def issue_date(tree):
     return (tree.findtext('./{*}IssueDate') or '').strip()
 
 
+def supplier_name_key(tree):
+    """Fallback supplier identifier from the name, or None without a name.
+
+    Only for suppliers that carry no VAT number, endpoint or registration at all (e.g. toll
+    operators, restaurants abroad, non-EU vendors in Billtobox exports). ``NAME:<name>`` with the
+    name upper-cased, accents and punctuation dropped, e.g. ``NAME:VINCIAUTOROUTES``; the prefix
+    keeps it from colliding with a real identifier. The country is left out: exports without an
+    identifier often carry a default country (Billtobox puts BE), which a later correction would
+    change.
+    """
+    party = _party(tree, 'AccountingSupplierParty')
+    if party is None:
+        return None
+    name = party.findtext('./{*}PartyLegalEntity/{*}RegistrationName') or party.findtext('./{*}PartyName/{*}Name')
+    name = unicodedata.normalize('NFKD', name or '').encode('ascii', 'ignore').decode()
+    name = _CLEAN.sub('', name.upper())
+    if not name:
+        return None
+    return f'NAME:{name}'
+
+
 def document_key(tree, direction):
     """The hard deduplication key of a UBL invoice or credit note.
 
     ``<direction>|<supplier id>|<cbc:ID>|<cbc:IssueDate>|<document type>``, e.g.
-    ``in|BE0123456749|F2025-0042|2025-03-14|invoice``. ``direction`` is ``out`` when the company
+    ``in|BE0123456749|F2025-0042|2025-03-14|invoice``. A supplier without any identifier is keyed
+    by name (:func:`supplier_name_key`). ``direction`` is ``out`` when the company
     is the supplier (customer invoice) and ``in`` when it is the customer (vendor bill).
 
     :raises ValueError: with a readable reason when a key part is missing.
@@ -181,13 +221,13 @@ def document_key(tree, direction):
     doc_type = document_type(tree)
     if not doc_type:
         raise ValueError('not a UBL Invoice or CreditNote document')
-    supplier = party_identifiers(tree, 'AccountingSupplierParty')
+    supplier = party_identifiers(tree, 'AccountingSupplierParty') or [supplier_name_key(tree)]
     number = document_number(tree)
     date = issue_date(tree)
     missing = [
         label
         for label, value in (
-            ('supplier VAT number or endpoint', supplier),
+            ('supplier VAT number, endpoint or name', supplier[0]),
             ('document number (cbc:ID)', number),
             ('issue date (cbc:IssueDate)', date),
         )

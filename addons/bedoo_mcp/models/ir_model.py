@@ -47,7 +47,51 @@ class IrModel(models.Model):
         )
         if refused:
             raise UserError(self.env._("These fields cannot be set: %(fields)s.", fields=', '.join(refused)))
+        # Fields Odoo derives itself and does not let users edit (computed, read-only, no inverse),
+        # e.g. res.partner.is_company from the VAT number: a value written there only lasts until
+        # the next recomputation, on create at once, on update whenever a dependency changes.
+        derived = sorted(
+            name
+            for name in values
+            if target._fields[name].compute and target._fields[name].readonly and not target._fields[name].inverse
+        )
+        if derived:
+            raise UserError(
+                self.env._(
+                    "Odoo computes these fields itself; set the fields they are derived from instead: %(fields)s.",
+                    fields=', '.join(derived),
+                )
+            )
         return values
+
+    def _bedoo_check_kept(self, records, values):
+        """Refuse the call when Odoo did not keep a value it was given.
+
+        Read-only computed fields are refused up front (_bedoo_write_values); this catches the
+        editable ones (``readonly=False``) that Odoo still recomputes away as their dependencies
+        settle, so the call would report success with another value in the database. Raised
+        inside the caller's savepoint, so nothing of the call is kept. Relational lists are not
+        compared.
+        """
+        changed = []
+        for name, given in values.items():
+            field = records._fields[name]
+            if not field.compute or field.type in ('one2many', 'many2many'):
+                continue
+            expected = field.convert_to_cache(given, records[:1])
+            for record in records:
+                kept = field.convert_to_cache(record[name], record)
+                if kept != expected:
+                    changed.append(f'{name} (given {given!r}, Odoo set {record[name]!r} on record {record.id})')
+                    break
+        if changed:
+            raise UserError(
+                self.env._(
+                    "Odoo computes these fields itself and did not keep the given value, so nothing was "
+                    "saved: %(fields)s.",
+                    fields='; '.join(changed),
+                )
+            )
 
     @aitool(
         input_schema={
@@ -60,7 +104,10 @@ class IrModel(models.Model):
     )
     def _bedoo_mcp_create_record(self, model, values):
         target = self._bedoo_write_target(model)
-        record = target.create(self._bedoo_write_values(model, values))
+        values = self._bedoo_write_values(model, values)
+        with self.env.cr.savepoint():
+            record = target.create(values)
+            self._bedoo_check_kept(record, values)
         return {'id': record.id}
 
     @aitool(
@@ -80,5 +127,8 @@ class IrModel(models.Model):
         records = target.browse(ids).exists()
         if len(records) != len(set(ids)):
             raise UserError(self.env._("Some of these records do not exist."))
-        records.write(self._bedoo_write_values(model, values))
+        values = self._bedoo_write_values(model, values)
+        with self.env.cr.savepoint():
+            records.write(values)
+            self._bedoo_check_kept(records, values)
         return {'ids': records.ids}

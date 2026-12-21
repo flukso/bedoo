@@ -49,6 +49,35 @@ class TestWriteAccess(McpCase):
         self.assertEqual(partner.name, 'bedoo mcp rw renamed')
         self.assertEqual(partner.write_uid, self.rw_user)
 
+    def test_derived_field_is_refused(self):
+        """A field Odoo derives itself cannot be set, on create or on update, and nothing is saved.
+
+        Catches is_company=True on a partner without a VAT number: Odoo derives is_company from
+        the VAT, so create_record silently made a person, and update_record set a flag that the
+        next recomputation (e.g. a VAT change) takes back.
+        """
+        secret = self.enable()
+        Partner = self.env['res.partner']
+        args = {'model': 'res.partner', 'values': {'name': 'bedoo mcp no vat', 'is_company': True}}
+        text = self.tool_error(self.approve(self.call_tool('create_record', args, secret, self.write_server), secret))
+        self.assertIn('Odoo computes these fields itself', text)
+        self.assertIn('is_company', text)
+        self.assertFalse(Partner.search([('name', '=', 'bedoo mcp no vat')]), 'saved although refused')
+
+        person = Partner.create({'name': 'bedoo mcp person'})
+        args = {'model': 'res.partner', 'ids': [person.id], 'values': {'name': 'bedoo mcp firm', 'is_company': True}}
+        text = self.tool_error(self.approve(self.call_tool('update_record', args, secret, self.write_server), secret))
+        self.assertIn('is_company', text)
+        self.env.invalidate_all()
+        self.assertEqual(person.name, 'bedoo mcp person', 'partly saved although refused')
+        self.assertFalse(person.is_company)
+
+        # The way that lasts: set what Odoo derives it from.
+        args = {'model': 'res.partner', 'ids': [person.id], 'values': {'vat': 'BE0477472701'}}
+        self.tool_ok(self.approve(self.call_tool('update_record', args, secret, self.write_server), secret))
+        self.env.invalidate_all()
+        self.assertTrue(person.is_company)
+
     def test_allowlist(self):
         secret = self.enable(['res.partner'])
         args = {'model': 'res.partner.category', 'values': {'name': 'bedoo mcp bank'}}

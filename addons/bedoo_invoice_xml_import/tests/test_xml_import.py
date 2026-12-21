@@ -503,6 +503,47 @@ class TestXmlImport(AccountTestInvoicingCommon):
         with self.assertRaisesRegex(ValueError, 'IssueDate'):
             ubl.document_key(etree.fromstring(self._edit(self.p1['xml'], IssueDate='')), 'in')
 
+    def test_swiss_vat_without_suffix(self):
+        """A Swiss VAT number given as a bare UID gets the MWST suffix, and then passes Odoo's check.
+
+        Catches Swiss suppliers (e.g. Akamai in Billtobox exports, CH:VAT "CHE115356067") being
+        created without their VAT number, because Odoo's Swiss check requires the suffix.
+        """
+        for value in ('CHE-115356067', 'CHE115356067', 'che-115.356.067'):
+            fixed = ubl.swiss_vat_with_suffix(value)
+            self.assertEqual(fixed, 'CHE115356067MWST')
+            vat, _country = self.env['res.partner']._run_vat_checks(self.env.ref('base.ch'), fixed, validation='error')
+            self.assertEqual(vat, 'CHE-115.356.067 MWST')
+        for value in ('CHE-115.356.067 MWST', 'CHE115356067TVA', 'BE0456789133', '', None):
+            self.assertEqual(ubl.swiss_vat_with_suffix(value), value)
+
+    def test_document_key_supplier_without_identifier(self):
+        """A supplier with no VAT, endpoint or registration is keyed by name, without the country.
+
+        Catches Billtobox exports of toll, restaurant and non-EU receipts being refused, and the
+        name fallback leaking into documents that do carry a real identifier.
+        """
+        tree = etree.fromstring(self.p1['xml'])
+        party = tree.find('./{*}AccountingSupplierParty/{*}Party')
+        for path in ('./{*}EndpointID', './{*}PartyTaxScheme/{*}CompanyID', './{*}PartyLegalEntity/{*}CompanyID'):
+            for node in party.findall(path):
+                node.getparent().remove(node)
+        for node in party.findall('./{*}PartyIdentification/{*}ID'):
+            node.text = None
+        names = party.findall('./{*}PartyLegalEntity/{*}RegistrationName') + party.findall('./{*}PartyName/{*}Name')
+        for node in names:
+            node.text = 'Société Générale, S.A.'
+        key = f"in|NAME:SOCIETEGENERALESA|{self.p1['name']}|{self.p1['date']}|invoice"
+        self.assertEqual(ubl.document_key(tree, 'in'), key)
+        for node in party.findall('./{*}PostalAddress/{*}Country/{*}IdentificationCode'):
+            node.text = 'US' if node.text != 'US' else 'BE'
+        self.assertEqual(ubl.document_key(tree, 'in'), key, "a corrected country must not change the key")
+        for node in names:
+            node.text = ' '
+        with self.assertRaisesRegex(ValueError, 'supplier VAT number, endpoint or name'):
+            ubl.document_key(tree, 'in')
+        self.assertFalse(ubl.document_key(etree.fromstring(self.p1['xml']), 'in').split('|')[1].startswith('NAME:'))
+
     def _server_root(self, root):
         """Pretend the Odoo config file has ``[bedoo] xml_import_root = <root>`` (None: absent)."""
         values = {'xml_import_root': root}
