@@ -35,10 +35,10 @@ env:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -57,10 +57,10 @@ jobs:
           done
 
   neutrality:
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - name: Company-neutrality check (repository tree)
         uses: ./.github/actions/denylist
         with:
@@ -69,10 +69,10 @@ jobs:
 
   build-test:
     needs: lint
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: ./.github/actions/podman-setup
       - name: Restore pinned sources
         uses: actions/cache@v6
@@ -190,10 +190,10 @@ jobs:
 
   build-prod:
     needs: build-test
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: ./.github/actions/podman-setup
       - name: Restore pinned sources
         id: src
